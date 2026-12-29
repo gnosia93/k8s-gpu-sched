@@ -8,12 +8,12 @@
 Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang scheduling의 기본 기능은 확보할 수 있습니다.** 다만 고객 고유의 정책(예: 사용량 기반 동적 우선순위, 데드라인/SLA 기반 정렬)은 기본 기능으로 표현되지 않아 확장이나 커스텀 개발이 필요할 수 있습니다. 정책별 지원 여부는 [docs/policy-support.md](policy-support.md)에 정리합니다(작성 중).
 
 > [!NOTE]
-> **Gang scheduling**: 분산 학습 Job의 Pod 전체를 **모두 배치할 수 있을 때만 한꺼번에** 배치하는 방식입니다. 기본 kube-scheduler는 Pod를 하나씩 배치하기 때문에, Job 두 개가 GPU를 나눠 가진 채 둘 다 시작하지 못하는 deadlock이 생길 수 있습니다.
+> **Gang scheduling**: 분산 학습 Job의 Pod 전체를 **모두 배치할 수 있을 때만 한꺼번에** 배치하는 방식입니다. 기본 kube-scheduler는 Pod를 하나씩 배치하기 때문에, Job 두 개가 GPU(Graphics Processing Unit)를 나눠 가진 채 둘 다 시작하지 못하는 deadlock이 생길 수 있습니다.
 
 ### Kueue가 지원하는 것
 
 > [!NOTE]
-> **Kueue**: Kubernetes SIG Scheduling의 Job 큐잉 컨트롤러입니다. Job을 **언제 실행할지(admission)** 를 쿼터와 우선순위로 정합니다. Pod를 노드에 배치하는 일은 kube-scheduler가 합니다.
+> **Kueue**: Kubernetes SIG(Special Interest Group) Scheduling의 Job 큐잉 컨트롤러입니다. Job을 **언제 실행할지(admission)** 를 쿼터와 우선순위로 정합니다. Pod를 노드에 배치하는 일은 kube-scheduler가 합니다.
 
 | 기능 | Kueue 리소스/설정 | 내용 |
 |---|---|---|
@@ -41,7 +41,7 @@ Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang s
 > [rack-0][rack-1]  [rack-2][rack-3]     ← 같은 rack = 같은 스위치 아래
 > ```
 >
-> - 관리자는 노드 label로 계층(block → rack → hostname)을 `Topology` 객체에 정의합니다. AWS에서는 EC2 instance topology가 주는 `topology.k8s.aws/network-node-layer-*` label을 쓸 수 있습니다.
+> - 관리자는 노드 label로 계층(block → rack → hostname)을 `Topology` 객체에 정의합니다. AWS(Amazon Web Services)에서는 EC2 instance topology가 주는 `topology.k8s.aws/network-node-layer-*` label을 쓸 수 있습니다.
 > - 사용자는 Job에 **required**(반드시 같은 rack/block 안, 안 되면 대기) 또는 **preferred**(가능하면 같은 단위 안, 안 되면 가장 가까운 곳에 나눔)를 지정합니다.
 > - Kueue가 admission 단계에서 **실제 노드별 남은 GPU**를 보고 자리를 계산합니다. 그래서 노드가 부족하면 admission 자체를 막아 주는 효과도 있습니다(테스트 S5b).
 
@@ -59,7 +59,7 @@ Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang s
   | GPU 노드를 Kueue 전용으로 두고 TAS flavor + `waitForPodsReady` | 실무적으로 충분 | S5a(deadlock 없음), S5b(노드 부족 시 admission 거부) |
   | TAS 없이 쿼터만 사용 | 부족. 쿼터와 실제 노드가 어긋나면 timeout까지 GPU가 놀고 재시도를 반복 | S5c |
   | Kueue를 거치지 않는 Pod가 같은 GPU 노드를 사용 | 부족. admission과 bind 사이에 다른 Pod가 자리를 차지해 gang이 깨짐(3회 중 3회). ValidatingAdmissionPolicy로 Kueue 밖 GPU Pod를 막으면 해결 | S7, S7b |
-  | MPI처럼 모든 Pod의 동시 bind가 꼭 필요한 작업 | Pod 단위 gang(Volcano, KAI, Coscheduling)이 더 확실 | V5, K5 |
+  | MPI(Message Passing Interface)처럼 모든 Pod의 동시 bind가 꼭 필요한 작업 | Pod 단위 gang(Volcano, KAI, Coscheduling)이 더 확실 | V5, K5 |
 - Pod 단위 gang scheduling이 필요하면 아래 대안이 있습니다.
 - 사용량에 따라 우선순위를 동적으로 바꾸거나, 데드라인/SLA로 정렬하는 등 고객 고유의 비즈니스 규칙은 기본 기능만으로 표현하기 어려울 수 있습니다.
 
@@ -90,16 +90,16 @@ Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang s
 | | 노드 장애 후 재배치 | ✅ TAS `NodeFailures`로 전체 evict 후 재admission | S8 | ➖ | - |
 | 활용률 | 작은 Job으로 빈자리 채우기 | ⚠️ `BestEffortFIFO`로 뒤 Job admission. 큰 Job 자리 예약은 없어서 큰 Job이 계속 밀릴 수 있음 | S1 | ⚠️ backfill. 큰 Job 보호 방식은 미검증 | - |
 | | 단편화 해소 (Pod 재배치) | ❌ | - | ➖ consolidation | - |
-| | GPU 나눠 쓰기 | ⚠️ MIG 프로파일을 resource로 쿼터만 관리. 분할은 GPU Operator가 함 | G3 (G4 MIG는 용량 부족으로 미검증) | ✅ `gpu-fraction` | G3 (L4 1장에 0.5 × 2) |
+| | GPU 나눠 쓰기 | ⚠️ MIG(Multi-Instance GPU) 프로파일을 resource로 쿼터만 관리. 분할은 GPU Operator가 함 | G3 (G4 MIG는 용량 부족으로 미검증) | ✅ `gpu-fraction` | G3 (L4 1장에 0.5 × 2) |
 | | 여러 GPU 종류 (H100/A100) | ➖ ResourceFlavor + `flavorFungibility` | Phase 4 | ➖ nodeSelector, Queue별 resource | - |
 | 확장 | 오토스케일 연동 | ➖ ProvisioningRequest (Cluster Autoscaler) | - | ➖ Pending Pod로 Karpenter/CA 동작 | - |
 | | 멀티 클러스터 | ➖ MultiKueue | - | ❌ | - |
-| | 대규모 처리량 | 🧪 | L1, L2, L4 (KWOK 192노드, GPU 1,536장) | 🧪 | L5 |
+| | 대규모 처리량 | 🧪 | L1, L2, L4 (KWOK(Kubernetes WithOut Kubelet) 192노드, GPU 1,536장) | 🧪 | L5 |
 
 > [!IMPORTANT]
 > **요약**
 > - **Kueue 단독**: 쿼터, 빌려주기와 회수, Fair Sharing, 우선순위 선점, TAS, 노드 장애 대응은 **설정만으로 동작함을 확인**했습니다(S1~S8). 다만 두 가지를 같이 해야 합니다. GPU flavor에 TAS를 켜고, ValidatingAdmissionPolicy로 Kueue를 거치지 않는 GPU Pod를 막아야 합니다. 남는 약점은 다음과 같습니다.
->   - 선점 보호(최소 실행 시간 보장, 선점 빈도 제한)는 alpha 기능으로 동작을 확인했습니다(S10). 다만 API가 바뀔 수 있습니다.
+>   - 선점 보호(최소 실행 시간 보장, 선점 빈도 제한)는 alpha 기능으로 동작을 확인했습니다(S10). 다만 API(Application Programming Interface)가 바뀔 수 있습니다.
 >   - 큰 Job의 자리를 예약하지 않아 큰 Job이 계속 밀릴 수 있습니다.
 >   - GPU 분할을 직접 하지 않습니다.
 > - **KAI 단독**: 쿼터, 빌려주기와 회수, 공정 분배, Pod 단위 gang, GPU 분할(fractional)을 확인했습니다(K0~K5, G3). Kueue에 없는 **최소 실행 시간 보장**과 **선점 불가 PriorityClass**를 기본으로 제공합니다. 하지만 다음은 제공하지 않습니다.
@@ -115,12 +115,12 @@ Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang s
 | | Kueue | Volcano | KAI Scheduler | Coscheduling 플러그인 |
 |---|---|---|---|---|
 | 형태 | admission 컨트롤러 (kube-scheduler와 함께 사용) | 별도 스케줄러 | 별도 스케줄러 | kube-scheduler 플러그인 |
-| 관리 주체 | Kubernetes SIG Scheduling | CNCF | NVIDIA (Run:ai 스케줄러를 오픈소스화) | Kubernetes SIG Scheduling (scheduler-plugins) |
+| 관리 주체 | Kubernetes SIG Scheduling | CNCF(Cloud Native Computing Foundation) | NVIDIA (Run:ai 스케줄러를 오픈소스화) | Kubernetes SIG Scheduling (scheduler-plugins) |
 | Pod 단위 gang | ✗ (`waitForPodsReady`로 보완) | ✓ PodGroup `minMember` | ✓ PodGroup | ✓ PodGroup `minMember` |
 | 큐/쿼터 | ✓ 계층 큐, Cohort | ✓ Queue (계층 큐) | ✓ 계층 큐, over-quota | ✗ |
 | 테스트 버전 | v0.21.2 | v1.16.1 | v0.22.0 | v0.36.8 |
 
 > [!IMPORTANT]
-> **Kubernetes 본체에도 gang scheduling이 들어오고 있습니다.** Kubernetes v1.35에서 Workload API와 GangScheduling이 alpha로 들어왔고([v1.35 블로그](https://kubernetes.io/blog/2025/12/29/kubernetes-v1-35-introducing-workload-aware-scheduling/)), v1.38에서 Workload-Aware Scheduling core가 beta가 되었습니다([v1.38 블로그](https://kubernetes.io/blog/2026/12/17/kubernetes-v1-38-workload-aware-scheduling/)). Coscheduling 플러그인이 하던 역할이 kube-scheduler로 흡수되는 흐름입니다. 이 테스트는 EKS 1.35에서 했고, EKS는 alpha 기능을 켜지 않으므로 네이티브 gang scheduling은 테스트 범위에서 뺐습니다.
+> **Kubernetes 본체에도 gang scheduling이 들어오고 있습니다.** Kubernetes v1.35에서 Workload API와 GangScheduling이 alpha로 들어왔고([v1.35 블로그](https://kubernetes.io/blog/2025/12/29/kubernetes-v1-35-introducing-workload-aware-scheduling/)), v1.38에서 Workload-Aware Scheduling core가 beta가 되었습니다([v1.38 블로그](https://kubernetes.io/blog/2026/12/17/kubernetes-v1-38-workload-aware-scheduling/)). Coscheduling 플러그인이 하던 역할이 kube-scheduler로 흡수되는 흐름입니다. 이 테스트는 EKS(Amazon Elastic Kubernetes Service) 1.35에서 했고, EKS는 alpha 기능을 켜지 않으므로 네이티브 gang scheduling은 테스트 범위에서 뺐습니다.
 
 각 항목은 테스트로 확인한 뒤 [results/](../results/)의 결과에 맞춰 갱신합니다.

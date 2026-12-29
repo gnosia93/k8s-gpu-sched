@@ -4,8 +4,8 @@
 
 ## 4. 테스트 환경
 
-- Amazon EKS 1.35, ap-northeast-2. 클러스터 정의: [infra/cluster.yaml](../infra/cluster.yaml)
-- 가짜 GPU 노드(m5.xlarge에 `nvidia.com/gpu` extended resource를 patch), 실제 GPU 노드(g6.xlarge L4, p4d.24xlarge A100), KWOK 가짜 노드(대규모 테스트)
+- Amazon EKS(Amazon Elastic Kubernetes Service) 1.35, ap-northeast-2. 클러스터 정의: [infra/cluster.yaml](../infra/cluster.yaml)
+- 가짜 GPU(Graphics Processing Unit) 노드(m5.xlarge에 `nvidia.com/gpu` extended resource를 patch), 실제 GPU 노드(g6.xlarge L4, p4d.24xlarge A100), KWOK(Kubernetes WithOut Kubelet) 가짜 노드(대규모 테스트)
 - 자세한 내용: [docs/test-plan.md](test-plan.md)
 
 ## 5. 테스트 결과
@@ -38,7 +38,7 @@ Pod 수가 많을수록 Job controller가 Pod를 묶음 단위로 만들면서 �
 | S3 | A가 B, C의 빈 쿼터를 빌려 64장 사용 → B가 제출 | B 몫을 A에게서 회수 | A가 GPU 32장을 빌려 씀 → B 제출 후 A의 Job 하나가 `Preempted: InCohortReclamation`, B Admitted | ✅ [로그](../results/phase1/s3-borrow-reclaim.md) |
 | S4 | C가 비운 16장을 A, B가 경쟁. A가 30초 먼저 대량 제출 | 먼저 온 A가 독차지하지 않고 공정하게 나눔 | 빌린 16장이 **A 8 / B 8**로 나뉨. 그 과정에서 A의 Job 하나가 `Preempted: InCohortFairSharing`. A가 끝난 뒤에는 B가 남는 GPU를 모두 사용(48장) | ✅ [로그](../results/phase1/s4-fair-sharing.md) |
 | S5a | Phase 0과 같은 Job 2개(Pod 5 × GPU 8)를 Kueue로 제출 | deadlock 없이 하나씩 실행 | 하나는 Admitted(Pod 5개 모두 Running), 하나는 Pending. **GPU를 붙잡고 노는 Pod 없음** | ✅ [로그](../results/phase1/s5-gang.md) |
-| S5b | 노드 1대 cordon(실제 GPU 56, 쿼터 64) 후 64장 Job 제출. TAS flavor | waitForPodsReady로 evict 후 재대기 | **TAS가 실제 노드 용량을 보고 admission 자체를 거부**("fit only 7 out of 8 pod(s)"). Pod를 만들지 않아 GPU 낭비 없음 | ✅ (기대보다 좋음) [로그](../results/phase1/s5-gang.md) |
+| S5b | 노드 1대 cordon(실제 GPU 56, 쿼터 64) 후 64장 Job 제출. TAS(Topology-Aware Scheduling) flavor | waitForPodsReady로 evict 후 재대기 | **TAS가 실제 노드 용량을 보고 admission 자체를 거부**("fit only 7 out of 8 pod(s)"). Pod를 만들지 않아 GPU 낭비 없음 | ✅ (기대보다 좋음) [로그](../results/phase1/s5-gang.md) |
 | S5c | S5b와 같은 상황, TAS 없는 flavor | waitForPodsReady로 evict 후 재대기 | Admitted → Pod 7개 Running, 1개 Pending → 2분 뒤 `EvictedDueToPodsReadyTimeout` → Pod 삭제 후 다시 admit(requeue count=1) | ⚠️ 동작하지만 timeout까지 **GPU 56장이 놀고**, 노드가 복구되지 않으면 계속 반복 [로그](../results/phase1/s5c-wait-for-pods-ready.md) |
 | S6 | TAS required=rack / block | 같은 rack / block에만 배치, 안 들어가면 Pending | Pod 2개 → 같은 rack. Pod 4개 → 같은 block. rack에 안 들어가는 Pod 3개 → `TopologyPlacementFailed`로 Pending | ✅ [로그](../results/phase1/s6-tas.md) |
 | S6b | TAS preferred=rack, rack 하나를 넘는 Job | 가까운 곳에 최소한으로 나눠 배치 | Pod 3개 → block-0 안 rack 2개. Pod 5개 → block-1 전체 + 1개 | ✅ [로그](../results/phase1/s6b-tas-preferred.md) |
@@ -155,12 +155,12 @@ S8과 같은 절차입니다. Pod 8 × GPU 8 Job(`backoffLimit: 6`)이 Running�
 
 ### Phase 3. 실제 GPU (g6.xlarge, NVIDIA L4 × 1, 2대)
 
-GPU Operator v26.7.3(드라이버는 EKS AMI 사용), device plugin v0.20.2. 스크립트: [scripts/gen-gpu-job.sh](../scripts/gen-gpu-job.sh), [scripts/phase3-g3-sharing.sh](../scripts/phase3-g3-sharing.sh)
+GPU Operator v26.7.3(드라이버는 EKS AMI(Amazon Machine Image) 사용), device plugin v0.20.2. 스크립트: [scripts/gen-gpu-job.sh](../scripts/gen-gpu-job.sh), [scripts/phase3-g3-sharing.sh](../scripts/phase3-g3-sharing.sh)
 
 | ID | 시나리오 | 결과 | 판정 |
 |---|---|---|---|
 | G1 | GPU Operator + device plugin으로 GPU 인식 | 노드 2대 모두 `nvidia.com/gpu: 1`, NVIDIA L4 23,034 MiB, driver 580.196.11. Pod 안 `nvidia-smi -L` 정상 | ✅ [로그](../results/phase3/g1-nvidia-smi.md) |
-| G2 | Kueue flavor `l4`(쿼터 GPU 2, TAS zone→hostname), Pod 2 × L4 1 Job 2개 | 첫 Job이 노드 2대에 하나씩 배치되어 서로 다른 GPU UUID로 실행. 두 번째 Job은 쿼터 대기 후 첫 Job이 끝나자 admit | ✅ [로그](../results/phase3/g2-kueue-l4-gang.md) |
+| G2 | Kueue flavor `l4`(쿼터 GPU 2, TAS zone→hostname), Pod 2 × L4 1 Job 2개 | 첫 Job이 노드 2대에 하나씩 배치되어 서로 다른 GPU UUID(Universally Unique Identifier)로 실행. 두 번째 Job은 쿼터 대기 후 첫 Job이 끝나자 admit | ✅ [로그](../results/phase3/g2-kueue-l4-gang.md) |
 | G3a | device plugin time-slicing(replicas 4) | 노드 allocatable 1 → 4. `nvidia.com/gpu: 1` Pod 4개가 **같은 GPU UUID**로 실행. 메모리와 오류 격리는 없음 | ✅ (격리 없음 주의) [로그](../results/phase3/g3-gpu-sharing.md) |
 | G3b | KAI fractional GPU(`gpu-fraction: 0.5`) | Pod 2개가 같은 L4에서 실행. KAI가 `kai-resource-reservation`에 reservation Pod를 띄워 GPU 1장을 잡고 나눔. 메모리 상한은 강제되지 않음 | ✅ [로그](../results/phase3/g3-gpu-sharing.md) |
 | G4 | A100 MIG(`all-balanced`) + Kueue MIG 프로파일 쿼터 | p4d.24xlarge `InsufficientInstanceCapacity`(ap-northeast-2b, 2d, 2026-12-29 두 차례 시도) | **미검증** [준비된 매니페스트](../manifests/gpu/kueue-mig.yaml) |

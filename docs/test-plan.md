@@ -2,18 +2,18 @@
 
 ## 1. 클러스터 구성
 
-Amazon EKS `k8s-gpu-sched`, Kubernetes 1.35, ap-northeast-2. 정의: [infra/cluster.yaml](../infra/cluster.yaml)
+Amazon EKS(Amazon Elastic Kubernetes Service) `k8s-gpu-sched`, Kubernetes 1.35, ap-northeast-2. 정의: [infra/cluster.yaml](../infra/cluster.yaml)
 
 | 노드 그룹 | 인스턴스 | 대수 | 용도 |
 |---|---|---|---|
-| `system` | m5.xlarge | 2 | Kueue, Volcano, KAI Scheduler, KWOK controller, Prometheus |
-| `fake-gpu` | m5.xlarge | 8 | 노드마다 `nvidia.com/gpu: 8` patch (GPU 64장). block 2 × rack 2 × 노드 2 label |
+| `system` | m5.xlarge | 2 | Kueue, Volcano, KAI Scheduler, KWOK(Kubernetes WithOut Kubelet) controller, Prometheus |
+| `fake-gpu` | m5.xlarge | 8 | 노드마다 `nvidia.com/gpu: 8` patch (GPU(Graphics Processing Unit) 64장). block 2 × rack 2 × 노드 2 label |
 | `gpu-l4` | g6.xlarge (L4 × 1) | 0 → 2 | device plugin, 실제 GPU 할당, 2노드 GPU gang, time-slicing |
-| `gpu-a100` | p4d.24xlarge (A100 40GB × 8) | 0 → 1 | MIG |
+| `gpu-a100` | p4d.24xlarge (A100 40GB × 8) | 0 → 1 | MIG(Multi-Instance GPU) |
 | KWOK 가짜 노드 | 없음 | 약 200 | H100×8 128대 + A100×8 64대 (GPU 약 1,536장), 4 block × 8 rack |
 
 > [!NOTE]
-> **가짜 GPU 노드**: 일반 CPU 노드의 `status.capacity`에 `nvidia.com/gpu`를 직접 넣은 노드입니다. 스케줄러는 숫자만 보기 때문에 쿼터, 선점, gang 동작을 확인할 수 있습니다. 실제 GPU 연산은 할 수 없습니다. 스크립트: [scripts/patch-fake-gpu.sh](../scripts/patch-fake-gpu.sh)
+> **가짜 GPU 노드**: 일반 CPU(Central Processing Unit) 노드의 `status.capacity`에 `nvidia.com/gpu`를 직접 넣은 노드입니다. 스케줄러는 숫자만 보기 때문에 쿼터, 선점, gang 동작을 확인할 수 있습니다. 실제 GPU 연산은 할 수 없습니다. 스크립트: [scripts/patch-fake-gpu.sh](../scripts/patch-fake-gpu.sh)
 
 > [!NOTE]
 > **KWOK**: 실제 서버 없이 가짜 Node와 Pod를 만드는 도구입니다. 컨테이너는 실행되지 않지만, 노드 수백 대 규모의 스케줄링을 EC2 비용 없이 테스트할 수 있습니다.
@@ -49,7 +49,7 @@ Kueue, Volcano, KAI Scheduler가 같은 노드의 자원을 두고 경쟁하지 
 | S3 | Cohort borrowing/lending, reclaim | 빌려 쓴 쿼터를 원래 주인이 회수하는지 |
 | S4 | Fair Sharing | 경쟁 상황의 팀별 GPU 배분 비율 |
 | S5 | all-or-nothing, waitForPodsReady | S0 deadlock이 해결되는지, timeout 후 requeue |
-| S6 | TAS | rack/block `required`, `preferred` 배치 결과 |
+| S6 | TAS(Topology-Aware Scheduling) | rack/block `required`, `preferred` 배치 결과 |
 
 ### Phase 2. gang scheduler 비교 (`fake-gpu` 노드)
 S0, S2, S3, S4, S5를 Volcano, KAI Scheduler로 실행하고(Coscheduling 플러그인은 큐가 없어서 S0, S5만) gang 보장, 선점 방식, 큐 계층, **팀별 할당량의 동적 조절**(빌려 쓰기, 회수, 공정 분배), 설정 복잡도를 비교합니다.
@@ -63,7 +63,7 @@ S0, S2, S3, S4, S5를 Volcano, KAI Scheduler로 실행하고(Coscheduling 플러
 | 계층 | Cohort (계층 Cohort) | Queue `parent` | Queue `parentQueue` |
 
 > [!NOTE]
-> KAI Scheduler 필드 이름은 설치 후 CRD로 다시 확인해서 고칩니다.
+> KAI Scheduler 필드 이름은 설치 후 CRD(CustomResourceDefinition)로 다시 확인해서 고칩니다.
 
 > [!NOTE]
 > **Kueue DynamicQuotaOrchestrator (v1alpha1)**: CapacityProvider가 보고한 실제 용량(노드 추가·삭제, 오토스케일링 등)에 맞춰 Cohort/ClusterQueue의 effective quota를 자동으로 다시 나누는 alpha 기능입니다. Helm `enableAlphaAPIs: true`가 필요합니다. 팀 수요에 따른 배분이 아니라 "용량 변화에 따른 재배분"이라서 선택 항목으로 둡니다.
@@ -96,7 +96,7 @@ S0, S2, S3, S4, S5를 Volcano, KAI Scheduler로 실행하고(Coscheduling 플러
 
 | 상태 | 시간당 |
 |---|---|
-| 기본 (컨트롤 플레인 + m5.xlarge 10대 + NAT gateway) | 약 $2.6 |
+| 기본 (컨트롤 플레인 + m5.xlarge 10대 + NAT(Network Address Translation) gateway) | 약 $2.6 |
 | g6.xlarge 2대 추가 | 약 $4.6 |
 | p4d.24xlarge 1대 추가 | 약 $33 |
 

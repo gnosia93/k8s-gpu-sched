@@ -18,7 +18,10 @@ KWOK_VER=v0.8.0
 TEAMS=${TEAMS:-16}
 
 install() {
-  kubectl apply -f "https://github.com/kubernetes-sigs/kwok/releases/download/${KWOK_VER}/kwok.yaml"
+  # EKS는 exempt PriorityLevelConfiguration을 참조하는 FlowSchema 생성을 거부하므로 FlowSchema만 빼고 적용한다.
+  curl -sL "https://github.com/kubernetes-sigs/kwok/releases/download/${KWOK_VER}/kwok.yaml" |
+    python3 -c 'import sys; docs=sys.stdin.read().split("\n---"); print("\n---".join(d for d in docs if "kind: FlowSchema" not in d))' > .tmp/kwok.yaml
+  kubectl apply -f .tmp/kwok.yaml
   kubectl -n kube-system patch deployment kwok-controller --type merge \
     -p '{"spec":{"template":{"spec":{"nodeSelector":{"role":"system"}}}}}'
   # node stage는 fast, pod stage는 general(delay annotation 지원)

@@ -18,7 +18,7 @@
 
 > [!NOTE]
 > **S10에서 확인한 alpha 사용 조건 (Kueue v0.21.2)**
-> - helm `enableAlphaAPIs=true`(CRD 설치) + feature gate `ConfigurablePreemptions`, `ConfigurablePreemptionLimits`
+> - helm `enableAlphaAPIs=true`(CRD(CustomResourceDefinition) 설치) + feature gate `ConfigurablePreemptions`, `ConfigurablePreemptionLimits`
 > - ClusterQueue에 annotation `kueue.x-k8s.io/preemption-config-name: <이름>` (alpha에서는 spec 필드가 아니라 annotation)
 > - PreemptionConfig 후보는 `spec.preemption`(classical) 후보 **뒤에 추가**됩니다. 규칙만으로 보호하려면 `withinClusterQueue: Never`처럼 classical 선점을 꺼야 합니다. 그렇지 않으면 classical 선점이 보호 대상을 먼저 고를 수 있습니다.
 > - PreemptionLimit은 PreemptionConfig로 생긴 선점만 셉니다. classical 선점은 제한하지 않습니다.
@@ -34,9 +34,9 @@ Kueue에는 kube-scheduler 같은 plugin 인터페이스가 없어서 **선점 �
 | Workload 숫자 label + `PreemptionConfig` (alpha) | controller가 붙인 숫자 label을 비교해서 선점 후보 결정 | checkpoint 기반 대상 선택(4), 작은 Workload만 선점(단편화 방지) |
 | `PreemptionConfig` `timeConstraints` (alpha) | 실행 시간, 생성 후 경과 시간으로 후보 제한 | 최소 실행 시간 보장(1) — S10a ✅ |
 | `PreemptionLimit` (alpha) | 시간 창당 선점 횟수 제한 | 선점 빈도 제한(3) — S10b ✅ |
-| AdmissionCheck + 커스텀 controller | admission 전에 외부 controller가 Ready/Retry 판단(ProvisioningRequest, MultiKueue가 이 API로 구현됨) | 예산, 승인, 데드라인 충족 가능성, 외부 용량 확인 |
+| AdmissionCheck + 커스텀 controller | admission 전에 외부 controller가 Ready/Retry 판단(ProvisioningRequest, MultiKueue가 이 API(Application Programming Interface)로 구현됨) | 예산, 승인, 데드라인 충족 가능성, 외부 용량 확인 |
 | Workload `spec.active: false` | 외부에서 Workload 비활성화(evict, 재admission 금지) | 최대 실행 시간, 예산 초과 시 중단 |
-| ValidatingAdmissionPolicy (Kubernetes) | Kueue를 거치지 않은 GPU Pod 생성 차단 | 스케줄러 밖 경합 예방(7) — S7b |
+| ValidatingAdmissionPolicy (Kubernetes) | Kueue를 거치지 않은 GPU(Graphics Processing Unit) Pod 생성 차단 | 스케줄러 밖 경합 예방(7) — S7b |
 | jobframework / `externalFrameworks` | 자체 CRD를 Kueue Job으로 연동 | 사내 학습 플랫폼 CRD 연동 |
 
 > [!TIP]
