@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 분산 학습을 흉내 내는 Indexed Job + headless Service 매니페스트를 stdout으로 출력한다.
 #
+# busybox nslookup은 DNS search domain을 쓰지 않으므로 peer는 FQDN으로 조회한다.
 # 각 Pod는 시작하면 rendezvous(torchrun처럼 모든 peer가 뜰 때까지 대기)를 하고,
 # 모든 peer가 확인되면 DURATION초 동안 "학습"(sleep)한 뒤 종료한다.
 # peer가 RDZV_TIMEOUT초 안에 모이지 않으면 실패(exit 1)한다. RDZV_TIMEOUT=0이면 무한 대기.
@@ -110,6 +111,10 @@ $( [[ -n "${tolerations}" ]] && { echo "      tolerations:"; echo "${tolerations
       - name: worker
         image: ${IMAGE}
         env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
         - name: JOB
           value: ${NAME}
         - name: REPLICAS
@@ -127,7 +132,7 @@ $( [[ -n "${tolerations}" ]] && { echo "      tolerations:"; echo "${tolerations
             ok=0
             i=0
             while [ \$i -lt \$REPLICAS ]; do
-              nslookup "\${JOB}-\${i}.\${JOB}" >/dev/null 2>&1 && ok=\$((ok+1))
+              nslookup "\${JOB}-\${i}.\${JOB}.\${POD_NAMESPACE}.svc.cluster.local" >/dev/null 2>&1 && ok=\$((ok+1))
               i=\$((i+1))
             done
             [ \$ok -eq \$REPLICAS ] && break

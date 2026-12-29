@@ -1,0 +1,25 @@
+## 마지막 trial 상세 (2026-12-29T09:36:36Z)
+NAME            READY   STATUS    RESTARTS   AGE   IP                NODE                                                 NOMINATED NODE   READINESS GATES
+job-a-0-9w8vb   1/1     Running   0          50s   192.168.96.8      ip-192-168-100-32.ap-northeast-2.compute.internal    <none>           <none>
+job-a-1-vfb8r   1/1     Running   0          50s   192.168.181.80    ip-192-168-187-155.ap-northeast-2.compute.internal   <none>           <none>
+job-a-2-fzq8h   1/1     Running   0          50s   192.168.148.27    ip-192-168-134-217.ap-northeast-2.compute.internal   <none>           <none>
+job-a-3-fmrmd   1/1     Running   0          49s   192.168.112.225   ip-192-168-116-51.ap-northeast-2.compute.internal    <none>           <none>
+job-a-4-w7rqg   1/1     Running   0          49s   192.168.151.130   ip-192-168-140-77.ap-northeast-2.compute.internal    <none>           <none>
+job-b-0-gtphj   1/1     Running   0          50s   192.168.113.36    ip-192-168-102-228.ap-northeast-2.compute.internal   <none>           <none>
+job-b-1-vsbwc   1/1     Running   0          49s   192.168.148.49    ip-192-168-155-139.ap-northeast-2.compute.internal   <none>           <none>
+job-b-2-g9nfp   1/1     Running   0          49s   192.168.180.204   ip-192-168-175-176.ap-northeast-2.compute.internal   <none>           <none>
+job-b-3-k5wfk   0/1     Pending   0          49s   <none>            <none>                                               <none>           <none>
+job-b-4-cxchc   0/1     Pending   0          49s   <none>            <none>                                               <none>           <none>
+
+pod/job-a-0-9w8vb: 2026-12-29T09:35:53Z rendezvous done after 6s, training 600s
+pod/job-a-1-vfb8r: 2026-12-29T09:35:53Z rendezvous done after 6s, training 600s
+pod/job-a-2-fzq8h: 2026-12-29T09:35:53Z rendezvous done after 6s, training 600s
+pod/job-a-3-fmrmd: 2026-12-29T09:35:53Z rendezvous done after 6s, training 600s
+pod/job-a-4-w7rqg: 2026-12-29T09:35:53Z rendezvous done after 6s, training 600s
+pod/job-b-0-gtphj: 2026-12-29T09:35:47Z start index=0 waiting for 5 peers
+pod/job-b-1-vsbwc: 2026-12-29T09:35:47Z start index=1 waiting for 5 peers
+pod/job-b-2-g9nfp: 2026-12-29T09:35:47Z start index=2 waiting for 5 peers
+
+job-b-4-7p9hm   0/10 nodes are available: 2 node(s) didn't match Pod's node affinity/selector, 8 Insufficient nvidia.com/gpu. no new claims to deallocate, preemption: 0/10 nodes are available: 2 Preemption is not helpful for scheduling, 8 No preemption victims found for incoming pod.
+job-b-4-cxchc   0/10 nodes are available: 2 node(s) didn't match Pod's node affinity/selector, 8 Insufficient nvidia.com/gpu. no new claims to deallocate, preemption: 0/10 nodes are available: 2 Preemption is not helpful for scheduling, 8 No preemption victims found for incoming pod.
+job-b-4-kj9kn   0/10 nodes are available: 2 node(s) didn't match Pod's node affinity/selector, 8 Insufficient nvidia.com/gpu. no new claims to deallocate, preemption: 0/10 nodes are available: 2 Preemption is not helpful for scheduling, 8 No preemption victims found for incoming pod.
