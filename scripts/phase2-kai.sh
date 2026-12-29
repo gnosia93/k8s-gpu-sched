@@ -216,8 +216,42 @@ n1() {  # 실행 중 노드 장애 (Kueue S8과 같은 절차)
   clean
 }
 
+k9() {  # 실행 중 우선순위 올리기: operator가 바꿀 수 있는 필드가 선점에 반영되는가
+  clean
+  {
+    echo "## K9. 실행 중 우선순위 올리기 (KAI Scheduler)"
+    echo
+    echo "B, C가 자기 몫을 채우고 A가 train(50) 2개로 32를 채운다. A가 train 1개(a-3)를 더 제출하면 자리가 없어 Pending이다."
+    echo "1단계: a-3의 PodGroup \`spec.priorityClassName\`을 build-preemptible(75)로 바꾼다. 2단계: Job에 \`priorityClassName\` label을 붙인다."
+    echo
+    submit kai-b team-b b-1 2 8 train; submit kai-c team-c c-1 2 8 train
+    submit kai-a team-a a-1 2 8 train; submit kai-a team-a a-2 2 8 train
+    sleep 40
+    submit kai-a team-a a-3 2 8 train
+    sleep 30
+    snapshot "변경 전: a-3 Pending"
+    pg=$(kubectl -n kai-a get podgroups.scheduling.run.ai -o name | grep "pg-a-3-" | head -1)
+    echo "1단계: kubectl patch $pg spec.priorityClassName=build-preemptible ($(date -u +%T))"
+    kubectl -n kai-a patch "$pg" --type=merge -p '{"spec":{"priorityClassName":"build-preemptible"}}' 2>&1 | sed 's/^/    /'
+    sleep 15
+    echo "15초 뒤 PodGroup priorityClassName: $(kubectl -n kai-a get "$pg" -o jsonpath='{.spec.priorityClassName}')"
+    sleep 60
+    snapshot "1단계 75초 후"
+    echo "2단계: kubectl label job a-3 priorityClassName=build-preemptible ($(date -u +%T))"
+    kubectl -n kai-a label job a-3 priorityClassName=build-preemptible --overwrite 2>&1 | sed 's/^/    /'
+    sleep 15
+    echo "15초 뒤 PodGroup priorityClassName: $(kubectl -n kai-a get podgroups.scheduling.run.ai -o json | jq -r '.items[] | select(.metadata.name|startswith("pg-a-3-")) | .spec.priorityClassName')"
+    sleep 60
+    snapshot "2단계 75초 후"
+    echo '```'
+    kubectl get events -n kai-a --sort-by=.lastTimestamp -o custom-columns=REASON:.reason,OBJ:.involvedObject.name,MSG:.message | grep -iE "evict|preempt" | tail -4 | cut -c1-200
+    echo '```'
+  } | tee "$OUT/k9-priority-raise.md"
+  clean
+}
+
 case "${1:-}" in
-  install|uninstall|clean|k0|k2|k3|k4|k5|n1) "$1" ;;
+  install|uninstall|clean|k0|k2|k3|k4|k5|n1|k9) "$1" ;;
   all) for s in k0 k2 k3 k4 k5; do "$s"; done ;;
   *) echo "usage: $0 <install|k0|k2|k3|k4|k5|all|clean|uninstall>"; exit 1 ;;
 esac

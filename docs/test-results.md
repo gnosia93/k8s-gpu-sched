@@ -48,6 +48,7 @@ Pod 수가 많을수록 Job controller가 Pod를 묶음 단위로 만들면서 �
 | S9 | 팀 A 쿼터가 찬 상태에서 Pending Job의 `kueue.x-k8s.io/priority-class` label을 high로 변경 → 이후 Admitted Job을 low로 변경 | Workload 우선순위가 바뀌고 선점에 반영 | high로 바꾸자 priority 500→1000, a-2가 `Preempted: InClusterQueue`. low로 바꾸자 1000→100, normal Job에 선점됨. 외부 controller가 label만 바꿔 동적 우선순위를 만들 수 있음 | ✅ [로그](../results/phase1/s9-priority-label-change.md) |
 | S10a | alpha [PreemptionConfig](https://github.com/kubernetes-sigs/kueue/tree/main/keps/13396-configurable-preemptions)(`timeConstraints.execution.minSeconds: 120`) 연결, 팀 내 classical 선점은 Never. a-old(165초 실행), a-new(15초 실행)가 쿼터를 채운 상태에서 high 2개 제출 | 120초 넘은 Workload만 선점 | 첫 high → **a-old 선점**(`ConfigurablePreemption`), a-new는 보호. 두 번째 high는 Pending → a-new가 120초를 넘기자 선점되어 Admitted. 이벤트: `because of preemption config min-exec-120s rule ...` | ✅ [로그](../results/phase1/s10a-min-exec-time.md) [설정](../manifests/kueue-alpha/preemption-config.yaml) |
 | S10b | S10a + alpha [PreemptionLimit(Global, 300초에 1회)](https://github.com/kubernetes-sigs/kueue/tree/main/keps/16925-preemption-limits). low 2개(둘 다 120초 이상)가 쿼터를 채운 상태에서 high 2개 동시 제출 | 첫 300초 동안 선점 1회만 | 60초 후 선점 1회(status `Global: 1`), 두 번째 high는 Pending. 330초 후 두 번째 선점, high 2개 모두 Admitted | ✅ [로그](../results/phase1/s10b-preemption-limit.md) [설정](../manifests/kueue-alpha/preemption-limit.yaml) |
+| S11 | 마감 시각 기반 우선순위 controller([scripts/deadline-priority-controller.sh](../scripts/deadline-priority-controller.sh)). 팀 A 쿼터가 찬 상태에서 a-urgent(마감 5분 후), a-later(마감 5일 후) 제출 | 마감이 가까운 Job만 우선순위가 올라가고 선점 | controller가 a-urgent만 normal → high로 변경. 60초 안에 a-2가 `Preempted: InClusterQueue`, a-urgent Admitted. a-later는 normal로 Pending | ✅ [로그](../results/phase1/s11-deadline-controller.md) |
 
 **Phase 1 정리**
 - Kueue는 쿼터, 우선순위 선점, cohort 빌려 쓰기와 회수, [Fair Sharing](https://kueue.sigs.k8s.io/docs/concepts/fair_sharing/)을 **설정만으로** 기대대로 처리했습니다.
@@ -93,6 +94,13 @@ Queue 구성: 부모 `gpu-pool` 아래 team-a `quota` 32 / team-b 16 / team-c 16
 - 시나리오 5개가 모두 기대대로 동작했고, **선점과 회수를 gang(Job) 단위로** 해서 가장 깔끔했습니다.
 - Queue에 [`preemptMinRuntime`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/queues), `reclaimMinRuntime`(최소 실행 시간을 보장한 뒤에만 선점이나 회수 허용)이 있습니다. Kueue와 Volcano에는 없는 운영 정책입니다.
 - PriorityClass 100이 preemptible 여부를 가르는 기준이라, **기존 PriorityClass 체계를 그대로 가져오면** 의도치 않게 빌려 쓰기가 막힐 수 있습니다.
+
+### 실행 중 우선순위 올리기 (K9, V9)
+
+| ID | 시나리오 | 결과 | 판정 |
+|---|---|---|---|
+| K9 | KAI. 팀 A가 train(50) 2개로 쿼터를 채운 상태에서 Pending인 a-3의 PodGroup `spec.priorityClassName`을 build-preemptible(75)로 변경. 이어서 Job에 `priorityClassName` label 추가 | PodGroup 값은 **15초 안에 pod-grouper가 `train`으로 되돌림**. 되돌리기 전 잠깐 사이에 스케줄러가 a-2를 선점함("preempted by higher priority workload"). Job label은 PodGroup에 반영되지 않음 | ⚠️ 공식 방법 없음, 반영 여부가 타이밍에 달림 [로그](../results/phase2-kai/k9-priority-raise.md) |
+| V9 | Volcano. 같은 조건에서 Pending PodGroup의 `spec.priorityClassName`을 vc-high로 변경 | 🧪 | |
 
 ### Phase 2 비교: 같은 시나리오, 스케줄러별 결과
 

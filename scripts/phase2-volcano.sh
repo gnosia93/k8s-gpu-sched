@@ -234,8 +234,37 @@ n1() {  # 실행 중 노드 장애 (Kueue S8과 같은 절차)
   clean
 }
 
+v9() {  # 실행 중 우선순위 올리기: PodGroup priorityClassName 변경이 선점에 반영되는가
+  clean
+  {
+    echo "## V9. 실행 중 우선순위 올리기 (Volcano)"
+    echo
+    echo "B, C가 deserved를 채우고 A가 vc-low 2개로 32를 채운 뒤 vc-low 1개(a-3)를 더 제출한다(자리가 없어 Pending)."
+    echo "a-3의 PodGroup \`spec.priorityClassName\`을 vc-high로 바꾼다. Pod의 \`spec.priority\`는 바꿀 수 없으므로 PodGroup만 바꾼다."
+    echo
+    BACKOFF_LIMIT=6 submit vc-b team-b b-1 2 8 vc-normal; BACKOFF_LIMIT=6 submit vc-c team-c c-1 2 8 vc-normal
+    BACKOFF_LIMIT=6 submit vc-a team-a a-1 2 8 vc-low; BACKOFF_LIMIT=6 submit vc-a team-a a-2 2 8 vc-low
+    sleep 40
+    BACKOFF_LIMIT=6 submit vc-a team-a a-3 2 8 vc-low
+    sleep 30
+    snapshot "변경 전: a-3 Pending"
+    echo "kubectl patch podgroup a-3 spec.priorityClassName=vc-high ($(date -u +%T))"
+    kubectl -n vc-a patch podgroups.scheduling.volcano.sh a-3 --type=merge -p '{"spec":{"priorityClassName":"vc-high"}}' 2>&1 | sed 's/^/    /'
+    sleep 15
+    echo "15초 뒤 PodGroup priorityClassName: $(kubectl -n vc-a get podgroups.scheduling.volcano.sh a-3 -o jsonpath='{.spec.priorityClassName}')"
+    sleep 60
+    snapshot "변경 75초 후: a-3이 a-1 또는 a-2를 선점했는가"
+    sleep 60
+    snapshot "변경 135초 후"
+    echo '```'
+    kubectl get events -n vc-a --sort-by=.lastTimestamp -o custom-columns=REASON:.reason,OBJ:.involvedObject.name,MSG:.message | grep -iE "evict|preempt" | tail -4 | cut -c1-200
+    echo '```'
+  } | tee "$OUT/v9-priority-raise.md"
+  clean
+}
+
 case "${1:-}" in
-  install|uninstall|clean|v0|v2|v3|v4|v5|n1) "$1" ;;
+  install|uninstall|clean|v0|v2|v3|v4|v5|n1|v9) "$1" ;;
   all) for s in v0 v2 v3 v4 v5; do "$s"; done ;;
   *) echo "usage: $0 <install|v0|v2|v3|v4|v5|all|clean|uninstall>"; exit 1 ;;
 esac

@@ -500,8 +500,36 @@ s10() {  # alpha PreemptionConfig(최소 실행 시간) + PreemptionLimit(선점
   clean
 }
 
+s11() {  # 마감 시각 기반 우선순위 올리기 controller (scripts/deadline-priority-controller.sh)
+  clean
+  {
+    echo "## S11. 마감 시각 기반 우선순위 올리기 controller (Kueue)"
+    echo
+    echo "B, C가 자기 쿼터를 채우고 A가 normal 2개로 쿼터 32를 채운다. A가 normal Job 2개를 더 제출한다."
+    echo "- a-urgent: annotation example.com/deadline = 지금 + 5분"
+    echo "- a-later: annotation example.com/deadline = 지금 + 5일"
+    echo "controller(HIGH_WITHIN=600초)가 a-urgent만 high로 올려야 하고, 그 결과 a-1 또는 a-2가 선점되어야 한다."
+    echo
+    submit team-b b-1 2 8 normal; submit team-c c-1 2 8 normal
+    submit team-a a-1 2 8 normal; submit team-a a-2 2 8 normal
+    sleep 30
+    submit team-a a-urgent 2 8 normal; submit team-a a-later 2 8 normal
+    kubectl -n team-a annotate job a-urgent example.com/deadline="$(date -u -d '+5 min' +%FT%TZ)" >/dev/null
+    kubectl -n team-a annotate job a-later example.com/deadline="$(date -u -d '+5 day' +%FT%TZ)" >/dev/null
+    sleep 20
+    snapshot "controller 실행 전"
+    echo '```'
+    BACKEND=kueue HIGH_WITHIN=600 NORMAL_WITHIN=3600 ONCE=1 ./scripts/deadline-priority-controller.sh
+    echo '```'
+    sleep 60
+    snapshot "controller 실행 60s 후: a-urgent가 high로 Admitted, a-later는 normal로 Pending이어야 함"
+    echo '```'; wl_prio; echo '```'
+  } | tee "$OUT/s11-deadline-controller.md"
+  clean
+}
+
 case "${1:-}" in
-  s1|s2|s3|s4|s5|s5c|s6|s6b|s7|s7b|s8|s9|s10) "$1" ;;
+  s1|s2|s3|s4|s5|s5c|s6|s6b|s7|s7b|s8|s9|s10|s11) "$1" ;;
   all) for s in s1 s2 s3 s4 s5 s5c s6 s6b; do "$s"; done; clean ;;
   clean) clean ;;
   *) echo "usage: $0 <s1..s8|s5c|s6b|s7b|all|clean>"; exit 1 ;;

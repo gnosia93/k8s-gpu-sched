@@ -31,7 +31,7 @@
 | 우선순위 선점 | ✅ Job 단위 (S2) | ✅ Kueue가 Job 단위로 (KV3) | ⚠️ Pod 단위 evict (V2) | ✅ gang 단위 (K2) |
 | 빌려주기와 회수 | ✅ (S3) | Kueue가 담당 | ✅ (V3) | ✅ (K3) |
 | 남는 GPU 공정 분배 | ✅ (S4) | Kueue가 담당 | ⚠️ 한 팀에 몰림 (V4) | ✅ (K4) |
-| 실행 중 우선순위 변경 | ✅ label 변경 (S9) | Kueue가 담당 | ➖ | ❌ |
+| 실행 중 우선순위 변경 (operator로 확장) | ✅ label 변경 (S9, S11) | ✅ Kueue가 담당 | 🧪 (V9) | ❌ PodGroup 변경이 되돌려짐 (K9) |
 | 최소 실행 시간 보장, 선점 빈도 제한 | ✅ 둘 다 alpha (S10a, S10b) | Kueue가 담당 (alpha) | ❌ | ✅ 최소 실행 시간만 (➖ 미검증) |
 | 토폴로지 (rack/block) | ✅ (S6, S6b) | ✅ Kueue TAS를 Volcano가 지킴 (KV4) | ➖ HyperNode | ➖ |
 | 노드 장애 후 재스케줄링 | ✅ 전체 evict 후 재실행 (S8) | ➖ (Kueue가 담당할 것으로 예상, 미검증) | ⚠️ 남은 Pod가 GPU를 쥔 채 실행 (N1) | ⚠️ 남은 Pod 정리, Job은 Failed (N1) |
@@ -68,7 +68,53 @@
 | F1 | Volcano `binpack.resources: nvidia.com/gpu` 설정으로 재측정 | 예정 |
 | G4 | A100 MIG + Kueue MIG 쿼터. 2026-12-29 12:44 UTC(Coordinated Universal Time)에 다시 시도했지만 p4d.24xlarge `InsufficientInstanceCapacity`(ap-northeast-2b, 2d) | **미검증** (매니페스트와 스크립트만 준비: [kueue-mig.yaml](manifests/gpu/kueue-mig.yaml), [phase3-g4-mig.sh](scripts/phase3-g4-mig.sh)) |
 
-## 4. 문서 구성
+## 4. 실행 중 우선순위 올리기: operator로 확장하는 방법
+
+**예: "이번 주말까지 끝내야 하는 작업"의 우선순위를 마감이 가까워질수록 올리기**
+
+세 스케줄러 모두 이 정책을 기본 기능으로 제공하지 않습니다. 하지만 Kubernetes에서는 운영자가 **operator(controller)**를 직접 만들어 기능을 넣을 수 있습니다. operator는 Job에 붙은 마감 시각을 보고 주기적으로 우선순위 필드를 바꿉니다. 이때 핵심은 **스케줄러가 "실행 중에 바꿔도 되는" 우선순위 필드를 제공하는가**입니다.
+
+| 스케줄러 | operator가 바꿀 필드 | 결과 | 스케줄러 수정 필요 | 근거 |
+|---|---|---|---|---|
+| Kueue | Job label `kueue.x-k8s.io/priority-class` | ✅ 바꾸면 바로 Workload 우선순위에 반영되고 선점까지 일어남 | 없음 | S9, S11 |
+| Kueue (alpha) | Workload `spec.priorityBoost` (feature gate `PriorityBoost`) | ➖ 우선순위에 숫자를 더하는 방식. 단계(class)가 아니라 연속값으로 올릴 수 있음 | 없음 | CRD(CustomResourceDefinition) 확인만 |
+| KAI Scheduler | PodGroup `spec.priorityClassName` | ⚠️ KAI pod-grouper가 15초 안에 원래 값으로 되돌림. 되돌리기 전 잠깐 사이에 선점이 일어나기도 했지만 믿고 쓸 수 없음 | 있음 | K9 |
+| KAI Scheduler | Job label `priorityClassName` | ❌ 이미 만들어진 PodGroup에 반영되지 않음 | 있음 | K9 |
+| Volcano | PodGroup `spec.priorityClassName` | 🧪 V9에서 확인 중 | | V9 |
+| Coscheduling 플러그인 | Pod `spec.priority` | ❌ Pod의 priority는 생성 후 바꿀 수 없음(immutable) | 있음 | Kubernetes API(Application Programming Interface) 규칙 |
+
+**operator 구성 (Kueue 기준, S11에서 동작 확인)**
+
+```yaml
+# 사용자는 Job에 마감 시각만 적는다
+metadata:
+  labels:
+    kueue.x-k8s.io/queue-name: lq-team-a
+    kueue.x-k8s.io/priority-class: normal
+  annotations:
+    example.com/deadline: "2027-01-02T15:00:00Z"
+```
+
+operator의 reconcile 로직은 다음과 같습니다([scripts/deadline-priority-controller.sh](scripts/deadline-priority-controller.sh), kubectl로 만든 최소 구현).
+
+1. `example.com/deadline` annotation이 있고 아직 끝나지 않은 Job을 찾습니다.
+2. 남은 시간이 24시간 이하면 `high`, 72시간 이하면 `normal`로 정합니다. 시간 기준은 바꿀 수 있습니다.
+3. 지금보다 높을 때만 `kueue.x-k8s.io/priority-class` label을 바꿉니다. 올리기만 하고 내리지 않습니다.
+4. Kueue가 바뀐 우선순위로 대기 순서를 다시 정하고, 필요하면 낮은 우선순위 Job을 선점합니다.
+
+S11에서는 마감 5분 전인 Job만 `normal`(500)에서 `high`(1000)로 올라갔고, 바로 같은 팀의 normal Job을 선점해 실행됐습니다. 마감이 5일 남은 Job은 그대로였습니다. 실제 운영에서는 다음을 함께 고려해야 합니다.
+- controller-runtime(Go) 같은 프레임워크로 Job을 watch하는 operator로 만듭니다.
+- 누가 마감을 적을 수 있는지 제한합니다. 모든 Job이 마감을 적으면 우선순위가 의미가 없어집니다. ValidatingAdmissionPolicy나 팀별 한도로 막습니다.
+- 우선순위가 올라가 다른 Job이 연달아 선점되지 않도록 [PreemptionLimit](https://github.com/kubernetes-sigs/kueue/tree/main/keps/16925-preemption-limits)(S10b)이나 최소 실행 시간 보장(S10a)과 함께 씁니다.
+
+**operator로 안 되는 스케줄러에서의 선택지**
+- **KAI Scheduler:** 우선순위를 바꿀 공식 방법이 없습니다. 선택지는 두 가지입니다.
+  - operator가 Job을 더 높은 PriorityClass로 **다시 만듭니다**. 이때 진행 상황은 checkpoint로 이어 가야 합니다.
+  - KAI 스케줄러 plugin을 Go로 수정해 annotation의 마감 시각을 직접 읽게 합니다. 이 경우 KAI를 fork하고 이미지를 다시 빌드해야 합니다.
+- **Volcano:** V9 결과에 따라 정리합니다. PodGroup 변경이 반영되지 않으면 Volcano 스케줄러 plugin(`JobOrderFn`, `PreemptableFn`)을 Go로 작성해 넣어야 합니다.
+- **Kueue + Volcano/KAI 조합:** 우선순위와 선점을 Kueue가 맡으므로 Kueue 방식(label 변경) 그대로 쓸 수 있습니다(KV3에서 Kueue 선점이 Volcano Pod에도 동작함을 확인).
+
+## 5. 문서 구성
 
 | 문서 | 내용 |
 |---|---|
