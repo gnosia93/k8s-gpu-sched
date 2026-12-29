@@ -181,6 +181,17 @@ S8과 같은 절차입니다. Pod 8 × GPU 8 Job(`backoffLimit: 6`)이 Running�
 > [!NOTE]
 > V9는 batch/v1 Job + PodGroup으로 돌렸습니다. Volcano 자체 Job(`batch.volcano.sh/v1alpha1` Job)에는 [`policies`](https://volcano.sh/en/docs/vcjob/)(`event: PodEvicted`, `action: RestartJob`)가 있어서 Pod 하나가 evict되면 Job 전체를 다시 시작하게 할 수 있습니다. 이 저장소에서는 시험하지 않았습니다.
 
+### 컨테이너 이미지 다운로드 (I1)
+
+10.2GB 학습 이미지를 이미지가 없는 새 노드(m5.xlarge, gp3)에서 동시에 받았습니다. 자세한 조건과 해석은 [image-pull.md](image-pull.md#측정-결과-i1)에 있습니다.
+
+| ID | 시나리오 | 결과 | 판정 |
+|---|---|---|---|
+| I1a | 노드 1대만 받기(8.5GB, AZ마다 1대) | 219~221초. 기존 노드 1대만 296초 | ✅ [로그](../results/i1-image-pull/i1-image-pull-cold.md) |
+| I1b | public ECR + NAT gateway, 노드 8/16/32/64/128대 | 가장 늦은 노드 281 / 284 / 498 / 712 / **789초** | ⚠️ 32대부터 늘어짐 [로그](../results/i1-image-pull/i1-image-pull-scale.md) |
+| I1b-vpce | private ECR + VPC endpoint, 노드 8/16/32/64/128대 | 가장 늦은 노드 279 / 277 / 282 / 279 / **279초** | ✅ 노드 수와 무관 [로그](../results/i1-image-pull/i1-image-pull-scale-vpce.md) |
+| I1c | 이미 받아 둔 노드 8대에서 다시 시작 | 1초 이내 | ✅ [로그](../results/i1-image-pull/i1-image-pull-cold.md) |
+
 ### Phase 4. KWOK 대규모 (가짜 노드 192대, GPU 1,536장)
 
 KWOK 가짜 노드 192대(노드당 GPU 8장, H100 flavor 128대 / A100 flavor 64대, block 4개 x rack 12개), 팀 16개. Workload 크기는 Pod 1/2/4/8개 x GPU 8장 = 50/25/15/10%, 우선순위 low 30 / normal 60 / high 10%, seed 42로 고정했습니다.

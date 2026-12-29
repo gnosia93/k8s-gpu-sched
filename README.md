@@ -4,7 +4,7 @@
 
 > [!NOTE]
 > 표시: ✅ 테스트로 확인 · ⚠️ 동작하지만 한계 있음 · ❌ 안 됨 · 🧪 테스트 예정 또는 alpha · ➖ 기능은 있으나 미검증.
-> 괄호 안은 테스트 ID입니다(S = Kueue, V = Volcano, K = KAI, KV = Kueue + Volcano, G = 실제 GPU, L = [KWOK(Kubernetes WithOut Kubelet)](https://kwok.sigs.k8s.io/) 대규모). 상세는 [docs/test-results.md](docs/test-results.md)에 있습니다.
+> 괄호 안은 테스트 ID입니다(S = Kueue, V = Volcano, K = KAI, KV = Kueue + Volcano, G = 실제 GPU, L = [KWOK(Kubernetes WithOut Kubelet)](https://kwok.sigs.k8s.io/) 대규모, I = 컨테이너 이미지 다운로드, F = fragmentation, N = 노드 장애). 상세는 [docs/test-results.md](docs/test-results.md)에 있습니다.
 > [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/): API(Application Programming Interface) 서버가 오브젝트 생성 시 [CEL(Common Expression Language)](https://kubernetes.io/docs/reference/using-api/cel/) 규칙으로 허용/거부하는 Kubernetes 기본 기능입니다. 1.30에서 GA(General Availability)가 됐습니다. 여기서는 Kueue를 거치지 않은 GPU Pod를 거부하는 데 씁니다([정책](manifests/kueue/04-deny-gpu-without-queue.yaml)).
 > 버전: Kueue v0.21.2, Volcano v1.16.1, KAI Scheduler v0.22.0, EKS 1.35 (2026-12-29 기준 stable 최신).
 
@@ -39,7 +39,7 @@
 | GPU 나눠 쓰기 | ⚠️ 직접 나누지 않음. [GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/index.html)가 MIG로 미리 나눈 조각(`nvidia.com/mig-1g.5gb` 등)이나 [time-slicing](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-sharing.html) 복제본을 **쿼터로 세기만** 함 (G3 time-slicing ✅, A100 MIG 실제 테스트 G4는 p4d 용량 부족으로 못 함) | ⚠️ Kueue와 같음 | ⚠️ 직접 나누지 않음 ([device plugin](https://github.com/NVIDIA/k8s-device-plugin) 기능 사용) | ✅ 스케줄러가 소수 단위로 나눔 (`gpu-fraction: 0.5`, G3). 메모리 격리는 없음 |
 | 대규모 처리량 (노드 192대, GPU 1,536장) | ✅ Job 2,000개를 10분 안에 99% bind (L1, L5). `waitForPodsReady.blockAdmission`은 꺼야 함. 대량 선점 ✅ (L2), 대규모 TAS ✅ (L4, rack 위반처럼 보인 건은 KWOK Pod가 선점 전에 끝난 인공물) | ➖ | ✅ 99% (L5) | ⚠️ binder 기본 메모리로는 OOMKilled. resource를 올린 뒤 96% (L5) |
 
-## 3. 현재까지의 결론 (2026-12-29)
+## 3. 결론 (2026-12-29)
 
 - **대규모 GPU 클러스터의 기본 선택은 Kueue + TAS입니다. 여기에 ValidatingAdmissionPolicy로 Kueue를 거치지 않는 GPU Pod를 막습니다.** 확인한 내용은 다음과 같습니다.
   - gang: deadlock 없음, 노드 부족 시 admission 거부
@@ -59,6 +59,9 @@
   - 그래서 TAS와 ValidatingAdmissionPolicy를 쓸 수 있으면 Volcano를 더해서 얻는 것이 없었고, 스케줄러가 두 개가 되는 운영 부담만 생깁니다.
 - **KAI 단독**은 GPU를 소수 단위로 나눠 쓰거나 선점 보호가 기본으로 필요할 때 가장 유력합니다. 쿼터, 공정 분배, gang, fragmentation 방지는 Kueue + TAS와 같은 수준이었습니다. 다만 노드 장애 시 batch Job이 실패로 끝났습니다. 실제 사용 시에는 [`podFailurePolicy`](https://kubernetes.io/docs/concepts/workloads/controllers/job/#pod-failure-policy)나 재시작 controller가 필요합니다.
 - **Volcano 단독**은 팀 간 정책(공정 분배, 선점)과 노드 장애에서 상대적으로 불리했습니다. fragmentation은 기본 설정에서는 불리했지만, binpack에 GPU를 지정하면 해결됐습니다(F1).
+- **대규모(가짜 노드 192대, Job 2,000개)에서는 세 스케줄러 모두 10분 안에 96~99%를 처리했습니다(L5).** 처리량은 결정적인 차이가 아니었습니다. 다만 기본 설정 그대로는 안 됩니다. Kueue는 `waitForPodsReady.blockAdmission`을 꺼야 하고(켜면 54 / 2,000), KAI는 binder resource를 올려야 합니다(OOMKilled).
+- **마감 시각 기반 우선순위 올리기는 Kueue가 가장 쉽습니다.** label 하나를 바꾸는 operator로 됩니다(S11). Volcano도 PodGroup을 바꾸면 되지만, 선점이 Pod 단위라 gang이 반쯤 남습니다(V11). KAI는 아직 시작하지 않은 Job을 다시 만드는 방식으로만 됩니다(K11). 정렬 규칙 자체를 바꾸려면 Volcano·KAI·kube-scheduler는 plugin을 넣어 이미지를 다시 빌드해야 하고, Kueue는 plugin이 없어 API 수준 확장만 씁니다([custom-scheduling.md](docs/custom-scheduling.md)).
+- **학습 시작 시간은 스케줄러보다 이미지 경로가 더 크게 좌우했습니다.** 10GB 이미지를 노드 128대가 받을 때 public registry + NAT gateway는 13분, private ECR + VPC endpoint는 4.6분이었습니다(I1). 미리 받아 두면 1초입니다.
 
 ### 남은 검증
 
@@ -126,7 +129,20 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 | 5 | 노드가 수백 대면 P2P(Peer-to-Peer) 배포(Dragonfly, Spegel) | 노드끼리 layer를 나눠 받아 registry 트래픽이 줄어듭니다 |
 | - | Kueue `waitForPodsReady.timeout`을 가장 느린 pull 시간보다 길게 | 이미지를 받는 중인 gang이 timeout으로 evict되지 않습니다 |
 
-자세한 내용, 각 방법의 주의점, 공식 문서 링크는 [docs/image-pull.md](docs/image-pull.md)에 있습니다. 이 내용은 공식 문서를 바탕으로 정리한 것이고, 이 저장소에서 측정하지는 않았습니다.
+**측정 결과 (I1):** 10.2GB 학습 이미지, 이미지가 없는 새 노드, m5.xlarge + gp3에서 잰 "가장 늦은 노드(= gang 시작 시간)"입니다.
+
+| 노드 수 | public ECR + NAT gateway | private ECR + VPC endpoint |
+|---|---|---|
+| 8 | 281s | 279s |
+| 32 | 498s | 282s |
+| 128 | **789s** | **279s** |
+| 미리 받아 둔 노드 | 1s | |
+
+- NAT gateway 경로는 노드가 32대를 넘으면서 늘어졌고, 128대에서 13분이 걸렸습니다. VPC endpoint 경로는 128대까지 그대로였습니다.
+- 노드 하나의 상한은 약 275초(약 37MB/s)였습니다. 압축 해제와 디스크 쓰기에서 정해지는 값이라, 이보다 빠르게 하려면 SOCI·NVMe·미리 받기가 필요합니다.
+- Kueue `waitForPodsReady.timeout`(이 저장소 설정 2분)은 이 시간보다 길어야 합니다.
+
+자세한 내용, 각 방법의 주의점, 공식 문서 링크는 [docs/image-pull.md](docs/image-pull.md)에 있습니다. 표의 순서 1(VPC endpoint)과 4(미리 받기)는 직접 측정했고, 나머지는 공식 문서를 바탕으로 정리했습니다.
 
 ## 6. 문서 구성
 
