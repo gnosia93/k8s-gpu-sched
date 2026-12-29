@@ -1,0 +1,64 @@
+# G4(MIG) 후보 GPU node group. 용량이 있는 것 하나만 1대로 늘려 쓴다.
+# 생성: eksctl create nodegroup -f infra/nodegroup-gpu-mig.yaml
+# 서울(ap-northeast-2) 제공 AZ: p4d 2b/2d, p5 2a, p5en 2a, p6-b300 2c(클러스터 VPC에 2c subnet 없음)
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: k8s-gpu-sched
+  region: ap-northeast-2
+
+managedNodeGroups:
+  - name: mig-a100-b
+    instanceType: p4d.24xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2b"]
+    desiredCapacity: 0
+    minSize: 0
+    maxSize: 1
+    privateNetworking: true
+    volumeSize: 200
+    labels: {role: gpu, gpu-type: a100}
+    taints:
+      - {key: nvidia.com/gpu, value: "true", effect: NoSchedule}
+
+  - name: mig-h100
+    instanceType: p5.48xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 0
+    minSize: 0
+    maxSize: 1
+    privateNetworking: true
+    volumeSize: 200
+    labels: {role: gpu, gpu-type: h100}
+    taints:
+      - {key: nvidia.com/gpu, value: "true", effect: NoSchedule}
+
+  - name: mig-h200
+    instanceType: p5en.48xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 0
+    minSize: 0
+    maxSize: 1
+    privateNetworking: true
+    volumeSize: 200
+    labels: {role: gpu, gpu-type: h200}
+    taints:
+      - {key: nvidia.com/gpu, value: "true", effect: NoSchedule}
+
+  # On-Demand 용량이 없을 때: Spot placement score가 높은(9) p5 Spot
+  - name: mig-h100-spot
+    instanceType: p5.48xlarge
+    spot: true
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 0
+    minSize: 0
+    maxSize: 1
+    privateNetworking: true
+    volumeSize: 200
+    labels: {role: gpu, gpu-type: h100}
+    taints:
+      - {key: nvidia.com/gpu, value: "true", effect: NoSchedule}

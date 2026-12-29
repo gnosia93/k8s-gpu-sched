@@ -136,6 +136,7 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 | [docs/preemption-and-extension.md](docs/preemption-and-extension.md) | 기본 기능으로 안 되는 선점 정책, Kueue 확장 API로 만드는 방법 |
 | [docs/cases-and-references.md](docs/cases-and-references.md) | LG U+ 사례, 솔루션별 도입 회사와 규모 |
 | [docs/image-pull.md](docs/image-pull.md) | 대규모 학습 시작 시 컨테이너 이미지 다운로드 병목과 해결 방법 |
+| [docs/gpu-capacity-check.md](docs/gpu-capacity-check.md) | GPU instance 용량을 간접적으로 확인하는 방법(명령어 포함): 제공 AZ, Service Quotas, Spot placement score, Capacity Blocks, Capacity Reservation |
 | [docs/observability.md](docs/observability.md) | DCGM(NVIDIA Data Center GPU Manager), eBPF(extended Berkeley Packet Filter) 기반 GPU 관측 |
 | [docs/glossary.md](docs/glossary.md) | 용어 설명 |
 | [docs/test-plan.md](docs/test-plan.md) | 테스트 계획, 클러스터 구성, 비용 |

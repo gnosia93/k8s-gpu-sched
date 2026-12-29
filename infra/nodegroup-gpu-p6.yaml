@@ -1,0 +1,28 @@
+# G4(MIG) 후보: p6-b300.48xlarge(B300 x8). 서울에서는 AZ 2c에만 있어서 2c private subnet을 따로 만들었다.
+#   subnet-0b89083b4755f2e0a (192.168.192.0/19, ap-northeast-2c, route table은 2a private과 같은 NAT gateway 경유)
+# 생성: eksctl create nodegroup -f infra/nodegroup-gpu-p6.yaml
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: k8s-gpu-sched
+  region: ap-northeast-2
+
+vpc:
+  subnets:
+    private:
+      ap-northeast-2c: {id: subnet-0b89083b4755f2e0a}
+
+managedNodeGroups:
+  - name: mig-b300
+    instanceType: p6-b300.48xlarge
+    amiFamily: AmazonLinux2023
+    subnets: [subnet-0b89083b4755f2e0a]
+    desiredCapacity: 0
+    minSize: 0
+    maxSize: 1
+    privateNetworking: true
+    volumeSize: 200
+    labels: {role: gpu, gpu-type: b300}
+    taints:
+      - {key: nvidia.com/gpu, value: "true", effect: NoSchedule}
