@@ -1,0 +1,84 @@
+# EKS 클러스터: GPU 스케줄링(Kueue / Volcano / KAI Scheduler) 테스트용
+# 생성: eksctl create cluster -f infra/cluster.yaml
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: k8s-gpu-sched
+  region: ap-northeast-2
+  version: "1.35"   # Kueue v0.21 권장(1.35+), Volcano v1.15+ 지원
+  tags:
+    project: k8s-gpu-sched
+
+# g6(L4)와 p4d(A100)가 모두 있는 AZ는 ap-northeast-2d
+availabilityZones: ["ap-northeast-2a", "ap-northeast-2b", "ap-northeast-2d"]
+
+vpc:
+  nat:
+    gateway: Single
+
+accessConfig:
+  authenticationMode: API_AND_CONFIG_MAP
+
+managedNodeGroups:
+  # 스케줄러, controller, Prometheus 등 시스템 컴포넌트
+  - name: system
+    instanceType: m5.xlarge
+    amiFamily: AmazonLinux2023
+    desiredCapacity: 2
+    minSize: 2
+    maxSize: 3
+    privateNetworking: true
+    labels:
+      role: system
+
+  # 가짜 GPU 노드: scripts/patch-fake-gpu.sh 로 nvidia.com/gpu=8 을 붙임
+  - name: fake-gpu
+    instanceType: m5.xlarge
+    amiFamily: AmazonLinux2023
+    desiredCapacity: 8
+    minSize: 0
+    maxSize: 8
+    privateNetworking: true
+    labels:
+      role: fake-gpu
+    taints:
+      - key: role
+        value: fake-gpu
+        effect: NoSchedule
+
+  # 실제 GPU: NVIDIA L4 x1. 필요할 때만 scale up
+  - name: gpu-l4
+    instanceType: g6.xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2d"]
+    desiredCapacity: 0
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 100
+    labels:
+      role: gpu
+      gpu-type: l4
+    taints:
+      - key: nvidia.com/gpu
+        value: "true"
+        effect: NoSchedule
+
+  # 실제 GPU: NVIDIA A100 40GB x8 (MIG 테스트). 필요할 때만 scale up
+  - name: gpu-a100
+    instanceType: p4d.24xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2d"]
+    desiredCapacity: 0
+    minSize: 0
+    maxSize: 1
+    privateNetworking: true
+    volumeSize: 200
+    labels:
+      role: gpu
+      gpu-type: a100
+    taints:
+      - key: nvidia.com/gpu
+        value: "true"
+        effect: NoSchedule

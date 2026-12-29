@@ -1,0 +1,43 @@
+## 마지막 trial 상세 (2026-12-29T09:42:03Z)
+NAME            READY   STATUS    RESTARTS   AGE   IP                NODE                                                 NOMINATED NODE   READINESS GATES
+job-a-0-jfgng   1/1     Running   0          52s   192.168.124.224   ip-192-168-100-32.ap-northeast-2.compute.internal    <none>           <none>
+job-a-1-5xxxf   1/1     Running   0          52s   192.168.139.219   ip-192-168-155-139.ap-northeast-2.compute.internal   <none>           <none>
+job-a-2-wvvlh   1/1     Running   0          52s   192.168.186.124   ip-192-168-187-155.ap-northeast-2.compute.internal   <none>           <none>
+job-a-3-czhj2   1/1     Running   0          52s   192.168.113.36    ip-192-168-102-228.ap-northeast-2.compute.internal   <none>           <none>
+job-a-4-thfw7   1/1     Running   0          52s   192.168.167.100   ip-192-168-175-176.ap-northeast-2.compute.internal   <none>           <none>
+job-a-5-8r7js   1/1     Running   0          52s   192.168.147.253   ip-192-168-140-77.ap-northeast-2.compute.internal    <none>           <none>
+job-a-6-v94vj   1/1     Running   0          52s   192.168.128.224   ip-192-168-134-217.ap-northeast-2.compute.internal   <none>           <none>
+job-a-7-lxjwl   0/1     Pending   0          52s   <none>            <none>                                               <none>           <none>
+job-a-8-7c795   1/1     Running   0          52s   192.168.131.159   ip-192-168-155-139.ap-northeast-2.compute.internal   <none>           <none>
+job-a-9-shzf5   1/1     Running   0          52s   192.168.108.240   ip-192-168-116-51.ap-northeast-2.compute.internal    <none>           <none>
+job-b-0-lxnzx   1/1     Running   0          52s   192.168.128.106   ip-192-168-134-217.ap-northeast-2.compute.internal   <none>           <none>
+job-b-1-w4phc   1/1     Running   0          52s   192.168.174.40    ip-192-168-187-155.ap-northeast-2.compute.internal   <none>           <none>
+job-b-2-chqzd   1/1     Running   0          52s   192.168.125.32    ip-192-168-116-51.ap-northeast-2.compute.internal    <none>           <none>
+job-b-3-hmwhj   1/1     Running   0          52s   192.168.101.158   ip-192-168-102-228.ap-northeast-2.compute.internal   <none>           <none>
+job-b-4-v486b   1/1     Running   0          52s   192.168.96.8      ip-192-168-100-32.ap-northeast-2.compute.internal    <none>           <none>
+job-b-5-r5vmk   1/1     Running   0          52s   192.168.187.255   ip-192-168-175-176.ap-northeast-2.compute.internal   <none>           <none>
+job-b-6-7zhhs   1/1     Running   0          52s   192.168.130.244   ip-192-168-140-77.ap-northeast-2.compute.internal    <none>           <none>
+job-b-7-5sj89   0/1     Pending   0          52s   <none>            <none>                                               <none>           <none>
+job-b-8-6wt2n   0/1     Pending   0          52s   <none>            <none>                                               <none>           <none>
+job-b-9-cndqs   0/1     Pending   0          52s   <none>            <none>                                               <none>           <none>
+
+pod/job-a-0-jfgng: 2026-12-29T09:41:11Z start index=0 waiting for 10 peers
+pod/job-a-1-5xxxf: 2026-12-29T09:41:11Z start index=1 waiting for 10 peers
+pod/job-a-2-wvvlh: 2026-12-29T09:41:11Z start index=2 waiting for 10 peers
+pod/job-a-3-czhj2: 2026-12-29T09:41:12Z start index=3 waiting for 10 peers
+pod/job-a-4-thfw7: 2026-12-29T09:41:11Z start index=4 waiting for 10 peers
+pod/job-a-5-8r7js: 2026-12-29T09:41:11Z start index=5 waiting for 10 peers
+pod/job-a-6-v94vj: 2026-12-29T09:41:11Z start index=6 waiting for 10 peers
+pod/job-a-8-7c795: 2026-12-29T09:41:11Z start index=8 waiting for 10 peers
+pod/job-a-9-shzf5: 2026-12-29T09:41:12Z start index=9 waiting for 10 peers
+pod/job-b-0-lxnzx: 2026-12-29T09:41:11Z start index=0 waiting for 10 peers
+pod/job-b-1-w4phc: 2026-12-29T09:41:11Z start index=1 waiting for 10 peers
+pod/job-b-2-chqzd: 2026-12-29T09:41:12Z start index=2 waiting for 10 peers
+pod/job-b-3-hmwhj: 2026-12-29T09:41:12Z start index=3 waiting for 10 peers
+pod/job-b-4-v486b: 2026-12-29T09:41:11Z start index=4 waiting for 10 peers
+pod/job-b-5-r5vmk: 2026-12-29T09:41:11Z start index=5 waiting for 10 peers
+pod/job-b-6-7zhhs: 2026-12-29T09:41:11Z start index=6 waiting for 10 peers
+
+job-b-9-ccqbc   0/10 nodes are available: 2 node(s) didn't match Pod's node affinity/selector, 8 Insufficient nvidia.com/gpu. no new claims to deallocate, preemption: 0/10 nodes are available: 2 Preemption is not helpful for scheduling, 8 No preemption victims found for incoming pod.
+job-b-9-cndqs   0/10 nodes are available: 2 node(s) didn't match Pod's node affinity/selector, 8 Insufficient nvidia.com/gpu. no new claims to deallocate, preemption: 0/10 nodes are available: 2 Preemption is not helpful for scheduling, 8 No preemption victims found for incoming pod.
+job-b-9-fnjqv   0/10 nodes are available: 2 node(s) didn't match Pod's node affinity/selector, 8 Insufficient nvidia.com/gpu. no new claims to deallocate, preemption: 0/10 nodes are available: 2 Preemption is not helpful for scheduling, 8 No preemption victims found for incoming pod.

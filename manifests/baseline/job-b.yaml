@@ -1,0 +1,89 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: job-b
+  namespace: baseline
+  labels:
+    app.kubernetes.io/part-of: gpu-sched-test
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    job-name: job-b
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: job-b
+  namespace: baseline
+  labels:
+    app.kubernetes.io/part-of: gpu-sched-test
+spec:
+  completionMode: Indexed
+  parallelism: 10
+  completions: 10
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        job-name: job-b
+      annotations:
+        gpu-sched-test/replicas: "10"
+    spec:
+      schedulerName: default-scheduler
+      subdomain: job-b
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 5
+      nodeSelector:
+        role: fake-gpu
+      tolerations:
+      - key: role
+        operator: Equal
+        value: fake-gpu
+        effect: NoSchedule
+      containers:
+      - name: worker
+        image: public.ecr.aws/docker/library/busybox:1.36
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: JOB
+          value: job-b
+        - name: REPLICAS
+          value: "10"
+        - name: DURATION
+          value: "600"
+        - name: RDZV_TIMEOUT
+          value: "0"
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          echo "$(date -u +%FT%TZ) start index=${JOB_COMPLETION_INDEX} waiting for ${REPLICAS} peers"
+          start=$(date +%s)
+          while true; do
+            ok=0
+            i=0
+            while [ $i -lt $REPLICAS ]; do
+              nslookup "${JOB}-${i}.${JOB}.${POD_NAMESPACE}.svc.cluster.local" >/dev/null 2>&1 && ok=$((ok+1))
+              i=$((i+1))
+            done
+            [ $ok -eq $REPLICAS ] && break
+            now=$(date +%s)
+            if [ "$RDZV_TIMEOUT" -gt 0 ] && [ $((now-start)) -ge "$RDZV_TIMEOUT" ]; then
+              echo "$(date -u +%FT%TZ) rendezvous timeout: ${ok}/${REPLICAS} peers"; exit 1
+            fi
+            sleep 2
+          done
+          echo "$(date -u +%FT%TZ) rendezvous done after $(($(date +%s)-start))s, training ${DURATION}s"
+          sleep "$DURATION"
+          echo "$(date -u +%FT%TZ) done"
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+            nvidia.com/gpu: "4"
+          limits:
+            memory: 32Mi
+            nvidia.com/gpu: "4"

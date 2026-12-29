@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# Phase 1: Kueue 기능 테스트 (fake-gpu 노드 8대 x GPU 8 = 64 GPU)
+#
+# 큐 구성 (manifests/kueue/02-team-*.yaml): cohort gpu-pool
+#   cq-team-a: GPU 32,  cq-team-b: GPU 16,  cq-team-c: GPU 16
+#
+# 사용법: scripts/phase1-kueue.sh <s1|s2|s3|s4|s5|s6|all>
+set -euo pipefail
+cd "$(dirname "$0")/.."
+OUT=results/phase1
+mkdir -p "$OUT"
+
+TEAMS="team-a team-b team-c"
+
+clean() {
+  for ns in $TEAMS; do
+    kubectl -n "$ns" delete job,svc -l app.kubernetes.io/part-of=gpu-sched-test --ignore-not-found --wait=true >/dev/null
+  done
+  # Pod가 완전히 사라질 때까지 대기
+  for ns in $TEAMS; do
+    kubectl -n "$ns" wait --for=delete pod -l job-name --timeout=120s >/dev/null 2>&1 || true
+  done
+}
+
+# submit <team> <name> <replicas> <gpu> <priority> [duration] [extra env...]
+submit() {
+  local team=$1 name=$2 replicas=$3 gpu=$4 prio=$5 dur=${6:-900}
+  shift 6 || shift $#
+  env NAME="$name" NS="$team" QUEUE="lq-$team" PRIORITY="$prio" REPLICAS="$replicas" GPU="$gpu" DURATION="$dur" "$@" \
+    ./scripts/gen-dist-job.sh | kubectl create -f - >/dev/null
+  echo "$(date -u +%T) submitted $team/$name replicas=$replicas gpu/pod=$gpu prio=$prio"
+}
+
+cq_usage() {
+  kubectl get clusterqueues -o json | jq -r '
+    ["CLUSTERQUEUE","GPU_USED","GPU_BORROWED","PENDING","ADMITTED"],
+    (.items[] | [ .metadata.name,
+      ([.status.flavorsUsage[]?.resources[]? | select(.name=="nvidia.com/gpu") | .total] | first // "0"),
+      ([.status.flavorsUsage[]?.resources[]? | select(.name=="nvidia.com/gpu") | .borrowed] | first // "0"),
+      (.status.pendingWorkloads // 0), (.status.admittedWorkloads // 0) ])
+    | @tsv' | column -t
+}
+
+snapshot() {
+  local title=$1
+  echo "### $(date -u +%FT%TZ) $title"
+  echo
+  echo '```'
+  cq_usage
+  echo
+  kubectl get workloads -A -o json | jq -r '
+    ["NAMESPACE","WORKLOAD","PRIORITY","STATE","REASON"],
+    (.items | sort_by(.metadata.namespace, .metadata.creationTimestamp)[] |
+      ( [.status.conditions[]? | select(.status=="True") | .type] ) as $t |
+      [ .metadata.namespace, .metadata.name,
+        (.spec.priorityClassRef.name // .spec.priorityClassName // "-"),
+        (if ($t|index("Finished")) then "Finished"
+         elif ($t|index("Admitted")) then "Admitted"
+         elif ($t|index("Evicted")) then "Evicted"
+         elif ($t|index("QuotaReserved")) then "QuotaReserved"
+         else "Pending" end),
+        ([.status.conditions[]? | select(.type=="Evicted" or .type=="Preempted" or .type=="QuotaReserved") | "\(.type)=\(.status):\(.reason)"] | join(","))
+      ]) | @tsv' | column -t -s $'\t'
+  echo '```'
+  echo
+}
+
+pods_by_node() {
+  kubectl get pods -A -l job-name -o json | jq -r '
+    ["NAMESPACE","POD","PHASE","NODE"],
+    (.items[] | [.metadata.namespace, .metadata.name, .status.phase, (.spec.nodeName // "-")]) | @tsv' |
+    column -t
+}
+
+node_topology() {
+  kubectl get nodes -l role=fake-gpu -o json | jq -r '
+    .items[] | "\(.metadata.name) \(.metadata.labels["topology.example.com/block"]) \(.metadata.labels["topology.example.com/rack"])"'
+}
+
+# ---------------------------------------------------------------------------
+s1() {  # 쿼터: 세 팀이 동시에 쿼터의 2배를 제출
+  clean
+  {
+    echo "## S1. ClusterQueue 쿼터"
+    echo
+    echo "세 팀이 동시에 자기 쿼터의 2배를 제출한다. 모두 priority=normal, Job 하나는 Pod 2 x GPU 8 = 16 GPU."
+    echo
+    for i in 1 2 3 4; do submit team-a a-$i 2 8 normal & done
+    for i in 1 2; do submit team-b b-$i 2 8 normal & submit team-c c-$i 2 8 normal & done
+    wait
+    sleep 60
+    snapshot "60s 후"
+  } | tee "$OUT/s1-quota.md"
+}
+
+s2() {  # 같은 ClusterQueue 안에서 우선순위 선점
+  clean
+  {
+    echo "## S2. WorkloadPriorityClass와 선점 (withinClusterQueue: LowerPriority)"
+    echo
+    echo "B, C가 자기 쿼터를 normal로 채워 빌려 줄 GPU가 없게 한 뒤, A가 low 2개로 쿼터 32를 채운다. 이어서 A가 high 1개(16 GPU)를 제출한다."
+    echo
+    submit team-b b-1 2 8 normal; submit team-c c-1 2 8 normal
+    submit team-a a-low-1 2 8 low; submit team-a a-low-2 2 8 low
+    sleep 45
+    snapshot "high 제출 전"
+    submit team-a a-high-1 2 8 high
+    sleep 60
+    snapshot "high 제출 60s 후"
+  } | tee "$OUT/s2-priority-preemption.md"
+}
+
+s3() {  # Cohort borrowing과 reclaim
+  clean
+  {
+    echo "## S3. Cohort borrowing / reclaim (reclaimWithinCohort: Any)"
+    echo
+    echo "B, C가 비어 있을 때 A가 16 GPU Job 4개(64 GPU)를 제출해서 32 GPU를 빌려 쓴다. 이어서 B가 16 GPU Job 1개를 제출한다."
+    echo
+    for i in 1 2 3 4; do submit team-a a-$i 2 8 normal; sleep 2; done
+    sleep 45
+    snapshot "A가 빌려 쓰는 상태"
+    submit team-b b-1 2 8 normal
+    sleep 60
+    snapshot "B 제출 60s 후 (A가 빌린 GPU 회수)"
+  } | tee "$OUT/s3-borrow-reclaim.md"
+}
+
+s4() {  # Fair Sharing: C가 비운 16 GPU를 A, B가 나눠 쓰는 비율
+  clean
+  {
+    echo "## S4. Fair Sharing"
+    echo
+    echo "C는 비어 있고, A와 B가 GPU 8짜리 짧은 Job(Pod 1개, 90초)을 계속 제출한다. A가 먼저 대량 제출하고 B가 30초 뒤에 제출한다."
+    echo "Fair Sharing이 켜져 있으면 C의 16 GPU가 A, B 쪽으로 share 기준에 맞게 나뉘어야 한다."
+    echo
+    for i in $(seq 1 12); do submit team-a a-$i 1 8 normal 90 & done; wait
+    sleep 30
+    for i in $(seq 1 12); do submit team-b b-$i 1 8 normal 90 & done; wait
+    for t in 30 120 240; do
+      sleep $(( t - ${prev:-0} )); prev=$t
+      snapshot "B 제출 ${t}s 후"
+    done
+    kubectl get clusterqueues -o json | jq -r '.items[] | "\(.metadata.name) weightedShare=\(.status.fairSharing.weightedShare // "-")"'
+  } | tee "$OUT/s4-fair-sharing.md"
+}
+
+s5() {  # S0 deadlock 재현 시나리오를 Kueue로, 그리고 waitForPodsReady
+  clean
+  {
+    echo "## S5. all-or-nothing admission과 waitForPodsReady"
+    echo
+    echo "### S5a. S0와 같은 Job 2개 (Pod 5 x GPU 8 = 40 GPU)를 Kueue로 제출"
+    echo
+    submit team-a job-a 5 8 normal 120 &
+    submit team-a job-b 5 8 normal 120 &
+    wait
+    sleep 60
+    snapshot "60s 후: 하나는 Admitted, 하나는 Pending이어야 함 (deadlock 없음)"
+    pods_by_node | sed 's/^/    /'
+    echo
+    echo "rendezvous 로그:"
+    for p in $(kubectl -n team-a get pods -l job-name=job-a -o name | head -2); do echo "    $p: $(kubectl -n team-a logs "$p" --tail=1)"; done
+    echo
+  } | tee "$OUT/s5-gang.md"
+  clean
+  {
+    echo "### S5b. 쿼터는 있지만 실제 노드가 부족한 경우 (waitForPodsReady timeout=2m)"
+    echo
+    echo "fake-gpu 노드 1대를 cordon해서 실제 GPU는 56장만 남긴다. 쿼터(64)는 그대로다. A가 Pod 8 x GPU 8 = 64 GPU Job을 제출한다."
+    echo
+    victim=$(kubectl get nodes -l role=fake-gpu -o name | head -1)
+    kubectl cordon "$victim" >/dev/null && echo "cordon: $victim"
+    echo
+    submit team-a big-1 8 8 normal 120
+    sleep 60
+    snapshot "60s 후"
+    sleep 120
+    snapshot "180s 후: timeout(2m)이 지나서 Evicted(PodsReadyTimeout) 후 재대기해야 함"
+    kubectl get events -n team-a --field-selector involvedObject.kind=Workload -o custom-columns=TIME:.lastTimestamp,REASON:.reason,MSG:.message | tail -8
+    kubectl uncordon "$victim" >/dev/null && echo "uncordon: $victim"
+  } | tee -a "$OUT/s5-gang.md"
+}
+
+s6() {  # Topology-Aware Scheduling
+  clean
+  {
+    echo "## S6. Topology-Aware Scheduling"
+    echo
+    echo "노드 토폴로지 (node block rack):"
+    echo '```'; node_topology; echo '```'
+    echo
+    echo "- tas-rack-req: Pod 2 x GPU 8, required=rack (rack 하나 = 노드 2대 = 16 GPU에 맞음)"
+    echo "- tas-block-req: Pod 4 x GPU 8, required=block (block 하나 = 노드 4대 = 32 GPU)"
+    echo "- tas-rack-req-big: Pod 3 x GPU 8, required=rack (24 GPU는 rack 하나에 안 들어감 → Pending이어야 함)"
+    echo "- tas-rack-pref: Pod 3 x GPU 8, preferred=rack (rack 하나에 안 들어가면 가까운 곳에 나눠 배치)"
+    echo
+    submit team-a tas-rack-req 2 8 high 600 TAS_REQUIRED=topology.example.com/rack
+    submit team-b tas-rack-req-big 3 8 high 600 TAS_REQUIRED=topology.example.com/rack
+    sleep 20
+    submit team-a tas-block-req 4 8 normal 600 TAS_REQUIRED=topology.example.com/block
+    sleep 20
+    submit team-c tas-rack-pref 2 8 normal 600 TAS_PREFERRED=topology.example.com/rack
+    sleep 60
+    snapshot "60s 후"
+    echo "Pod 배치 (pod -> node -> block/rack):"
+    echo '```'
+    declare -A blk rck
+    while read -r n b r; do blk[$n]=$b; rck[$n]=$r; done < <(node_topology)
+    kubectl get pods -A -l job-name -o json | jq -r '.items[] | "\(.metadata.namespace)/\(.metadata.name) \(.spec.nodeName // "-")"' |
+      while read -r p n; do echo "$p $n ${blk[$n]:--} ${rck[$n]:--}"; done | sort | column -t
+    echo '```'
+  } | tee "$OUT/s6-tas.md"
+}
+
+case "${1:-}" in
+  s1|s2|s3|s4|s5|s6) "$1" ;;
+  all) for s in s1 s2 s3 s4 s5 s6; do "$s"; done; clean ;;
+  clean) clean ;;
+  *) echo "usage: $0 <s1..s6|all|clean>"; exit 1 ;;
+esac
