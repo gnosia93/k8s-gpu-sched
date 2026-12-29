@@ -52,7 +52,21 @@ Kueue, Volcano, KAI Scheduler가 같은 노드의 자원을 두고 경쟁하지 
 | S6 | TAS | rack/block `required`, `preferred` 배치 결과 |
 
 ### Phase 2. gang scheduler 비교 (`fake-gpu` 노드)
-S0, S2, S5를 Volcano, KAI Scheduler, Coscheduling 플러그인으로 실행하고 gang 보장, 선점 방식, 큐 계층, 설정 복잡도를 비교합니다.
+S0, S2, S3, S4, S5를 Volcano, KAI Scheduler로 실행하고(Coscheduling 플러그인은 큐가 없어서 S0, S5만) gang 보장, 선점 방식, 큐 계층, **팀별 할당량의 동적 조절**(빌려 쓰기, 회수, 공정 분배), 설정 복잡도를 비교합니다.
+
+| 개념 | Kueue | Volcano | KAI Scheduler |
+|---|---|---|---|
+| 보장량 | ClusterQueue `nominalQuota` (`lendingLimit`) | Queue `guarantee` / `deserved` | Queue `quota` |
+| 빌려 쓰기 한도 | `borrowingLimit` | Queue `capability` | Queue `limit`, `overQuotaWeight` |
+| 회수 | `reclaimWithinCohort` | `reclaimable` + `reclaim` action | reclaim |
+| 공정 분배 | Fair Sharing `weight` | proportion 플러그인 `weight` | fairness (`overQuotaWeight`) |
+| 계층 | Cohort (계층 Cohort) | Queue `parent` | Queue `parentQueue` |
+
+> [!NOTE]
+> KAI Scheduler 필드 이름은 설치 후 CRD로 다시 확인해서 고칩니다.
+
+> [!NOTE]
+> **Kueue DynamicQuotaOrchestrator (v1alpha1)**: CapacityProvider가 보고한 실제 용량(노드 추가·삭제, 오토스케일링 등)에 맞춰 Cohort/ClusterQueue의 effective quota를 자동으로 다시 나누는 alpha 기능입니다. Helm `enableAlphaAPIs: true`가 필요합니다. 팀 수요에 따른 배분이 아니라 "용량 변화에 따른 재배분"이라서 선택 항목으로 둡니다.
 
 ### Phase 3. 실제 GPU
 | ID | 시나리오 | 노드 |
