@@ -4,7 +4,8 @@ Kubernetes에서 GPU 작업을 스케줄링하는 오픈소스(Kueue, Volcano, K
 
 - 용어 설명: [docs/glossary.md](docs/glossary.md)
 - 테스트 계획: [docs/test-plan.md](docs/test-plan.md)
-- 테스트 결과: [results/](results/) (진행 중)
+- 테스트 결과: [5. 테스트 결과](#5-테스트-결과) (진행 중, 원본 로그는 [results/](results/))
+- 레퍼런스: [6. 솔루션별 레퍼런스](#6-솔루션별-레퍼런스)
 
 ---
 
@@ -54,6 +55,9 @@ Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang s
 | 큐/쿼터 | ✓ 계층 큐, Cohort | ✓ Queue (계층 큐) | ✓ 계층 큐, over-quota | ✗ |
 | 테스트 버전 | v0.21.2 | v1.16.1 | v0.22.0 | v0.36.8 |
 
+> [!IMPORTANT]
+> **Kubernetes 본체에도 gang scheduling이 들어오고 있습니다.** Kubernetes v1.35에서 Workload API와 GangScheduling이 alpha로 들어왔고([v1.35 블로그](https://kubernetes.io/blog/2025/12/29/kubernetes-v1-35-introducing-workload-aware-scheduling/)), v1.38에서 Workload-Aware Scheduling core가 beta가 되었습니다([v1.38 블로그](https://kubernetes.io/blog/2026/12/17/kubernetes-v1-38-workload-aware-scheduling/)). Coscheduling 플러그인이 하던 역할이 kube-scheduler로 흡수되는 흐름입니다. 이 테스트는 EKS 1.35에서 했고, EKS는 alpha 기능을 켜지 않으므로 네이티브 gang scheduling은 테스트 범위에서 뺐습니다.
+
 각 항목은 테스트로 확인한 뒤 [results/](results/)의 결과에 맞춰 갱신합니다.
 
 ---
@@ -69,7 +73,13 @@ GPU 클러스터에서는 스케줄링과 별도로 GPU 사용률, 유휴 GPU, �
 | AKS GPU profiling (Preview) | Inspektor Gadget(eBPF) + NVML + Pyroscope로 CUDA 메모리 할당 추적 | https://learn.microsoft.com/en-us/azure/aks/gpu-profiling |
 
 > [!NOTE]
-> **eBPF**: 커널을 고치지 않고 커널 안에서 작은 프로그램을 안전하게 실행하는 Linux 기술입니다. 시스템 콜, 함수 호출(kprobe/uprobe) 같은 이벤트를 애플리케이션 수정 없이 관측할 수 있어서 프로파일링과 모니터링에 많이 씁니다.
+> **eBPF**: 커널을 고치지 않고 커널 안에서 작은 프로그램을 안전하게 실행하는 Linux 기술입니다. 이름은 패킷 필터(Berkeley Packet Filter)에서 왔지만, 지금은 네트워크뿐 아니라 CPU 스케줄러, 시스템 콜, 커널 함수(kprobe), 사용자 프로그램 함수(uprobe), CPU 타이머(perf event)에도 붙일 수 있는 범용 장치입니다. 애플리케이션을 고치지 않고 관측할 수 있어서 프로파일링과 모니터링에 많이 씁니다.
+
+> [!NOTE]
+> **eBPF로 CPU와 GPU를 관측하는 방법**
+> - **참고**: 가장 널리 알려진 eBPF 도구는 Cilium(CNI, NetworkPolicy)과 Hubble(네트워크 관측)입니다. 이 도구들은 eBPF를 **네트워크 hook**에 붙인 것이고, 같은 기술을 다른 hook에 붙이면 보안(Tetragon, Falco), CPU 프로파일링(Parca, Pyroscope), 애플리케이션 추적(Pixie, Inspektor Gadget)이 됩니다.
+> - **CPU**: perf event로 1초에 수십~수백 번 실행 중인 함수의 stack trace를 모아 flame graph를 만듭니다(Parca, Pyroscope). `sched_switch` tracepoint로 CPU 대기 시간도 잽니다.
+> - **GPU**: eBPF는 CPU 쪽 커널에서 돌기 때문에 **GPU 칩 내부는 직접 보지 못합니다.** 대신 uprobe를 CUDA 라이브러리(`cudaLaunchKernel`, `cudaMalloc`, `cudaMemcpy` 등)에 붙여서 **어떤 프로세스가 GPU를 어떻게 부르고 얼마나 기다리는지** 추적합니다. GPU 사용률, 메모리, 온도 같은 지표는 eBPF가 아니라 **NVML/DCGM**에서 가져옵니다. 보통 이 둘을 Pod/프로세스 단위로 합쳐서 보여 줍니다(예: AKS GPU profiling = Inspektor Gadget(eBPF) + NVML).
 
 > [!WARNING]
 > **토스 eBPF 기반 CPU/GPU 관측 사례**: 내부 메모로 전달받은 내용이지만 **공개 출처를 확인하지 못했습니다.** toss.tech, SLASH, KubeCon 발표에서 해당 내용을 찾지 못했습니다. 공개 자료로 확인된 것은 [toss/kubectl-flame](https://github.com/toss/kubectl-flame)(yahoo/kubectl-flame 포크, Go 프로파일링에 eBPF 사용, GPU 기능 없음)뿐입니다. 출처를 확인하기 전에는 외부 자료에 인용하지 않는 것이 좋습니다.
@@ -102,3 +112,174 @@ GPU 클러스터에서는 스케줄링과 별도로 GPU 사용률, 유휴 GPU, �
 - Amazon EKS 1.35, ap-northeast-2. 클러스터 정의: [infra/cluster.yaml](infra/cluster.yaml)
 - 가짜 GPU 노드(m5.xlarge에 `nvidia.com/gpu` extended resource를 patch), 실제 GPU 노드(g6.xlarge L4, p4d.24xlarge A100), KWOK 가짜 노드(대규모 테스트)
 - 자세한 내용: [docs/test-plan.md](docs/test-plan.md)
+
+---
+
+## 5. 테스트 결과
+
+> [!NOTE]
+> 판정 기호: ✅ 기대대로 동작 / ⚠️ 동작하지만 주의할 점 있음 / ❌ 기대와 다름. 테스트 환경은 [4. 테스트 환경](#4-테스트-환경)과 같고, 가짜 GPU 노드 8대 × 8 = GPU 64장입니다.
+
+### Phase 0. 기준선: 기본 kube-scheduler만 사용
+
+분산 학습처럼 **모든 Pod가 모여야(rendezvous) 시작하는** Job 2개를 동시에 제출했습니다. 두 Job을 합친 요청(80장)이 클러스터(64장)보다 큽니다.
+
+| 조건 | 시행 | deadlock | partial | clean | 결과 |
+|---|---|---|---|---|---|
+| Job당 Pod 5개 × GPU 8 | 5회 | 0 | 5 | 0 | ⚠️ 매번 한 Job은 실행되지만, 다른 Job이 Pod 3개로 **GPU 24장(37.5%)을 붙잡고 놂** |
+| Job당 Pod 10개 × GPU 4 | 5회 | **2** | 3 | 0 | ❌ 5번 중 2번은 **GPU 64장을 모두 붙잡고 두 Job 모두 시작하지 못함**(Pod 9개/7개) |
+
+> [!NOTE]
+> **deadlock**: 두 Job 모두 Pod를 일부만 받아서 서로 상대가 GPU를 놓기를 기다리는 상태입니다. **partial**: 한 Job은 실행되지만 다른 Job이 GPU를 일부 붙잡고 기다리는 상태입니다. **clean**: 낭비 없이 한 Job만 실행되는 상태입니다.
+
+Pod 수가 많을수록 Job controller가 Pod를 묶음 단위로 만들면서 두 Job의 Pod가 섞이고, 그래서 deadlock이 잘 생깁니다. 기본 kube-scheduler만으로는 분산 학습 Job의 GPU 낭비와 deadlock을 막을 수 없습니다. 근거: [results/phase0/](results/phase0/)
+
+### Phase 1. Kueue v0.21.2
+
+큐 구성: ClusterQueue 3개(team-a 32, team-b 16, team-c 16)를 cohort `gpu-pool`로 묶음. 선점 정책은 `withinClusterQueue: LowerPriority`, `reclaimWithinCohort: Any`. 매니페스트: [manifests/kueue/](manifests/kueue/)
+
+| ID | 시나리오 | 기대 결과 | 실제 결과 | 판정 |
+|---|---|---|---|---|
+| S1 | 세 팀이 동시에 쿼터의 2배를 제출 | 팀별로 쿼터만큼만 실행 | A 32 / B 16 / C 16만 Admitted, 나머지는 `WaitingForQuota` | ✅ [로그](results/phase1/s1-quota.md) |
+| S2 | 같은 큐에서 low로 쿼터를 채운 뒤 high 제출 | low 하나가 선점되고 high 실행 | `job-a-low-1`이 `Preempted: InClusterQueue`, high Admitted. 다른 팀은 영향 없음 | ✅ [로그](results/phase1/s2-priority-preemption.md) |
+| S3 | A가 B, C의 빈 쿼터를 빌려 64장 사용 → B가 제출 | B 몫을 A에게서 회수 | A가 GPU 32장을 빌려 씀 → B 제출 후 A의 Job 하나가 `Preempted: InCohortReclamation`, B Admitted | ✅ [로그](results/phase1/s3-borrow-reclaim.md) |
+| S4 | C가 비운 16장을 A, B가 경쟁. A가 30초 먼저 대량 제출 | 먼저 온 A가 독차지하지 않고 공정하게 나눔 | 빌린 16장이 **A 8 / B 8**로 나뉨. 그 과정에서 A의 Job 하나가 `Preempted: InCohortFairSharing`. A가 끝난 뒤에는 B가 남는 GPU를 모두 사용(48장) | ✅ [로그](results/phase1/s4-fair-sharing.md) |
+| S5a | Phase 0과 같은 Job 2개(Pod 5 × GPU 8)를 Kueue로 제출 | deadlock 없이 하나씩 실행 | 하나는 Admitted(Pod 5개 모두 Running), 하나는 Pending. **GPU를 붙잡고 노는 Pod 없음** | ✅ [로그](results/phase1/s5-gang.md) |
+| S5b | 노드 1대 cordon(실제 GPU 56, 쿼터 64) 후 64장 Job 제출. TAS flavor | waitForPodsReady로 evict 후 재대기 | **TAS가 실제 노드 용량을 보고 admission 자체를 거부**("fit only 7 out of 8 pod(s)"). Pod를 만들지 않아 GPU 낭비 없음 | ✅ (기대보다 좋음) [로그](results/phase1/s5-gang.md) |
+| S5c | S5b와 같은 상황, TAS 없는 flavor | waitForPodsReady로 evict 후 재대기 | Admitted → Pod 7개 Running, 1개 Pending → 2분 뒤 `EvictedDueToPodsReadyTimeout` → Pod 삭제 후 다시 admit(requeue count=1) | ⚠️ 동작하지만 timeout까지 **GPU 56장이 놀고**, 노드가 복구되지 않으면 계속 반복 [로그](results/phase1/s5c-wait-for-pods-ready.md) |
+| S6 | TAS required=rack / block | 같은 rack / block에만 배치, 안 들어가면 Pending | Pod 2개 → 같은 rack. Pod 4개 → 같은 block. rack에 안 들어가는 Pod 3개 → `TopologyPlacementFailed`로 Pending | ✅ [로그](results/phase1/s6-tas.md) |
+| S6b | TAS preferred=rack, rack 하나를 넘는 Job | 가까운 곳에 최소한으로 나눠 배치 | Pod 3개 → block-0 안 rack 2개. Pod 5개 → block-1 전체 + 1개 | ✅ [로그](results/phase1/s6b-tas-preferred.md) |
+
+**Phase 1 정리**
+- Kueue는 쿼터, 우선순위 선점, cohort 빌려 쓰기와 회수, Fair Sharing을 **설정만으로** 기대대로 처리했습니다.
+- **deadlock을 막는 방식은 "Job 단위 admission"입니다.** Job 전체 쿼터가 확보될 때만 Pod를 만들기 때문에 Phase 0의 deadlock과 partial이 생기지 않았습니다.
+- 쿼터는 숫자일 뿐이라 **실제 노드 상태**(cordon, 장애)와 어긋날 수 있습니다. 이때 TAS를 켠 flavor는 admission 단계에서 막아 주고, TAS가 없으면 `waitForPodsReady` timeout 동안 GPU가 놉니다. **GPU flavor에는 TAS를 켜 두는 것을 권장합니다.**
+
+### Phase 2-1. Volcano v1.16.1
+
+Queue 구성: team-a `deserved` 32 / team-b 16 / team-c 16, `capability` 64, `reclaimable: true`. 스케줄러 설정은 `enqueue, allocate, preempt, reclaim, backfill` action과 `priority, gang, drf, predicates, capacity, nodeorder, binpack` 플러그인입니다. Job은 Kueue 테스트와 같은 batch/v1 Job에 PodGroup(`minMember` = Pod 수)을 연결했습니다. 매니페스트: [manifests/volcano/](manifests/volcano/)
+
+| ID | 시나리오 (Kueue 대응) | 실제 결과 | 판정 |
+|---|---|---|---|
+| V0 | Phase 0 deadlock 조건 (S5a) | 3번 모두 한 Job은 Pod 10개 전부 Running, 다른 Job은 0개(`NotEnoughResources`). **GPU를 붙잡고 노는 Pod 없음** | ✅ [로그](results/phase2-volcano/v0-gang-deadlock.md) |
+| V2 | 같은 큐 우선순위 선점 (S2) | `backoffLimit: 0`: low Job 2개(32장)가 깨지고 둘 다 Failed, 16장이 놂. **`backoffLimit: 6`: low 1개(16장)만 선점되고 Pod가 다시 만들어져 대기, team-a 32/32 사용** | ⚠️ [1차](results/phase2-volcano/v2-priority-preemption.md) / ✅ [재실행](results/phase2-volcano-backoff6/v2-priority-preemption.md) |
+| V3 | 빌려 쓰기와 회수 (S3) | `backoffLimit: 6`: B 제출 후 A가 64 → 48로 **필요한 16장만** 회수. evict를 Pod 단위로 해서 A의 Job 2개에서 Pod 1개씩 빠진 뒤 하나는 다시 모여 실행 | ✅ [로그](results/phase2-volcano-backoff6/v3-borrow-reclaim.md) |
+| V4 | 공정 분배 (S4) | 최종 A 32 / B 32. C의 빈 16장이 **전부 나중에 온 B로** 감(Kueue는 8/8). 전환 중에 GPU가 놂(30초 후 24장, 120초 후 16장) | ⚠️ [로그](results/phase2-volcano-backoff6/v4-fair-sharing.md) |
+| V5 | 노드 부족: cordon 후 64장 Job (S5b/S5c) | 8개를 다 놓을 수 없으니 **하나도 bind하지 않음**(Pending 8). uncordon 30초 후 8개 한꺼번에 Running | ✅ [로그](results/phase2-volcano/v5-gang-node-shortage.md) |
+
+**Volcano 정리**
+- **Pod 단위 gang**이라 실제 노드 상태를 보고 배치합니다. 노드가 부족해도 일부만 뜨는 일이 없습니다(V5). Kueue는 TAS를 켜야 같은 효과가 납니다.
+- 선점과 회수는 **Pod를 evict**하는 방식입니다. batch/v1 Job을 `backoffLimit: 0`으로 쓰면 선점된 Job이 바로 **Failed**가 되고, 상태가 꼬여 과잉 선점까지 일어났습니다.
+
+> [!WARNING]
+> Volcano에서 batch/v1 Job을 쓸 때는 `backoffLimit`을 넉넉히 두거나, `policies: [{event: PodEvicted, action: RestartJob}]`이 있는 **Volcano Job(vcjob)** 을 써야 선점된 작업이 다시 실행됩니다. Kueue는 선점할 때 Job을 **suspend**하고 큐로 돌려보내므로 이 문제가 없습니다.
+
+### Phase 2-2. KAI Scheduler v0.22.0
+
+Queue 구성: 부모 `gpu-pool` 아래 team-a `quota` 32 / team-b 16 / team-c 16, `limit` 64, `overQuotaWeight` 1. Job은 같은 batch/v1 Job에 `kai.scheduler/batch-min-member` annotation(= Pod 수)을 붙여 gang을 걸었습니다. PriorityClass는 KAI 기본값인 `train`(50)을 low/normal로, `build-preemptible`(75)을 high로 썼습니다. 모두 `backoffLimit: 6`입니다. 매니페스트: [manifests/kai/](manifests/kai/)
+
+> [!NOTE]
+> **KAI의 preemptible 구분**: PriorityClass 값이 **100 이상이면 non-preemptible**이 됩니다. non-preemptible 작업은 선점당하지 않는 대신 자기 큐의 `quota` 안에서만 실행되고 빌려 쓰기(over-quota)를 할 수 없습니다. 기본 제공 PriorityClass는 `train`(50), `build-preemptible`(75), `build`(100), `inference`(125)입니다.
+
+| ID | 시나리오 (Kueue 대응) | 실제 결과 | 판정 |
+|---|---|---|---|
+| K0 | Phase 0 deadlock 조건 (S5a) | 3번 모두 한 Job은 Pod 10개 전부 Running, 다른 Job은 0개(`OverLimit`). 낭비 없음 | ✅ [로그](results/phase2-kai/k0-gang-deadlock.md) |
+| K2 | 같은 큐 우선순위 선점 (S2) | low Job **하나의 Pod 2개를 함께** evict(필요한 16장만), team-a 32/32 유지 | ✅ [로그](results/phase2-kai/k2-priority-preemption.md) |
+| K3 | 빌려 쓰기와 회수 (S3) | A의 가장 최근 Job **하나를 통째로** 회수, 64 → 48 | ✅ [로그](results/phase2-kai/k3-borrow-reclaim.md) |
+| K4 | 공정 분배 (S4) | C의 빈 16장을 **A 8 / B 8**로 나눔(A 40, B 24). 전환 중에도 64장 모두 사용. A가 끝난 뒤 B가 48장 사용 | ✅ [로그](results/phase2-kai/k4-fair-sharing.md) |
+| K5 | 노드 부족: cordon 후 64장 Job (S5b/S5c) | "Resources were found for 7 pods while 8 are required"로 하나도 bind하지 않음. uncordon 30초 후 8개 Running | ✅ [로그](results/phase2-kai/k5-gang-node-shortage.md) |
+
+**KAI 정리**
+- 시나리오 5개가 모두 기대대로 동작했고, **선점과 회수를 gang(Job) 단위로** 해서 가장 깔끔했습니다.
+- Queue에 `preemptMinRuntime`, `reclaimMinRuntime`(최소 실행 시간을 보장한 뒤에만 선점이나 회수 허용)이 있습니다. Kueue와 Volcano에는 없는 운영 정책입니다.
+- PriorityClass 100이 preemptible 여부를 가르는 기준이라, **기존 PriorityClass 체계를 그대로 가져오면** 의도치 않게 빌려 쓰기가 막힐 수 있습니다.
+
+### Phase 2 비교: 같은 시나리오, 스케줄러별 결과
+
+| 시나리오 | 기본 kube-scheduler | Kueue | Volcano | KAI Scheduler |
+|---|---|---|---|---|
+| deadlock 조건 (Pod 10 × GPU 4 Job 2개) | ❌ deadlock 2/5, partial 3/5 | ✅ Job 단위 admission | ✅ Pod 단위 gang | ✅ Pod 단위 gang |
+| 같은 큐 우선순위 선점 | - | ✅ Job 1개 suspend | ✅ 필요한 만큼(`backoffLimit` > 0 필요) | ✅ Job 1개 통째로 |
+| 빌려 쓰기와 회수 | - | ✅ Job 1개 suspend | ✅ 필요한 만큼, Pod 단위 evict | ✅ Job 1개 통째로 |
+| 공정 분배 (빈 16장) | - | ✅ 8 / 8 | ⚠️ 0 / 16, 전환 중 GPU 놂 | ✅ 8 / 8 |
+| 노드 부족 (쿼터 ≥ 실제 GPU) | - | ✅ TAS flavor는 admission 거부 / ⚠️ TAS 없으면 timeout까지 GPU 놂 | ✅ bind하지 않음 | ✅ bind하지 않음 |
+| 선점된 Job 처리 | - | **suspend 후 재대기**(Job 실패 없음) | Pod evict(`backoffLimit: 0`이면 Job Failed) | Pod evict(`backoffLimit: 0`이면 Job Failed) |
+| 스케줄러 형태 | - | kube-scheduler 그대로 + admission | kube-scheduler 대체 | kube-scheduler 대체 |
+
+### Phase 3~4
+
+실제 GPU(L4, A100 MIG)와 KWOK 대규모 테스트 결과를 이어서 채웁니다.
+
+---
+
+## 6. 솔루션별 레퍼런스
+
+공개 자료로 확인한 사례만 넣었습니다(2026-12-29 기준). 회사 이름이 공개된 사례를 우선했고, 규모는 출처에 수치가 있을 때만 적었습니다. "ADOPTERS 등재"는 프로젝트 ADOPTERS 파일에 이름만 있다는 뜻입니다.
+
+### Kueue
+
+| 회사 | 용도 | 규모 | 도입 이유 / 비고 | 출처 |
+|---|---|---|---|---|
+| AI21 Labs | LLM 학습(단일·멀티노드), RL용 추론, 디버그 Pod | GKE 클러스터 1개에 약 **10,000 GPU**를 여러 팀이 공유. 우선순위 워크로드 시작 시간 83% 단축, 단편화 15% → 8% | GPU를 슬랙으로 수동 협상하던 문제. YuniKorn, Volcano와 비교한 뒤 "단순성과 통합"으로 Kueue 선택. TAS, Admission Fair Sharing 사용 | [블로그](https://www.ai21.com/blog/how-ai21-manages-its-gpu-fleet-with-kueue/) (2026-10) |
+| Netflix | 사내 배치·ML 컴퓨트 플랫폼(자체 배치 시스템 대체) | 프로덕션에서 **수백만 개 배치 워크로드**. 마이그레이션 4주 | kube-scheduler를 대체하지 않아 기존 스케줄링 프로파일과 호환됨. Ray 지원 | [InfoQ](https://www.infoq.com/news/2026/08/netflix-kueue-kubernetes-batch/) (2026-08) |
+| China Merchants Bank | LLM 학습, LoRA 멀티테넌트 파인튜닝, 추론 | 이기종 가속기 **약 10,000장**. 평균 사용률 35% → 60% 이상(스택 전체 효과) | 일부 Pod만 떠서 자원을 잡고 대기하는 문제를 막으려고 도입. HAMi, Ray, vLLM 함께 사용 | [CNCF case study](https://www.cncf.io/case-studies/china-merchants-bank-2/) |
+| Wayve | 자율주행 데이터 처리, 추론(평가, 합성 데이터) | 클러스터당 **1,000+ GPU 노드**, 피크 약 10만 동시 워크로드. 사용률 85% → 97% | 대기 Pod 수만 개로 스케줄러 부하가 크고 소규모 팀이 기아 상태였음 | [KubeCon EU 2026](https://youtu.be/QblJjpN15R8) (수치는 [2차 요약](https://www.zenml.io/llmops-database/fair-gpu-scheduling-for-autonomous-driving-ai-inference)) |
+| Runway | 영상 생성 모델 사전학습, 실시간 추론, 실험 | 사용률 20%p 이상 상승(규모 미공개) | 팀별 보장과 높은 사용률을 동시에 원함. Volcano보다 별도 스케줄러가 필요 없는 점을 선호. Ray 함께 사용 | [블로그](https://runway.com/news/engineering/no-idle-gpus-managing-research-compute-at-runway) (2026-04) |
+| Apple | 멀티테넌트 배치·AI/ML 플랫폼 | 미공개 | Fair Sharing, 팀 계층, 선점으로 보장 쿼터 회수 | [KubeCon NA 2024](https://colocatedeventsna2024.sched.com/event/1izqO/) |
+| CERN | 고에너지물리 배치의 멀티클러스터 분배(MultiKueue) | 미공개 | 온프레미스·클라우드에 걸쳐 GPU 분배 | [KubeCon NA 2024 키노트](https://kccncna2024.sched.com/event/1iCOV/) |
+| Roblox | 멀티클러스터·멀티리전 GPU 풀에서 학습(RayJob) | 미공개 | MultiKueue, DRA 사용 | [KubeCon NA 2026 리캡](https://speakerdeck.com/everpeace/kubernetes-meetup-tokyo-75-kubecon-na-2026-recap) |
+| Meta, Cohere, Ant Group, Shopee, Canva, CyberAgent, LY Corporation, Preferred Networks, Etsy, IBM Research 등 | 학습·추론, TAS, 멀티클러스터 | ADOPTERS 등재(규모 미공개) | | [adopters](https://kueue.sigs.k8s.io/community/adopters/) |
+
+**플랫폼 통합**: Google Cloud GKE(공식 튜토리얼, 5만 TPU 칩 학습 Job과 13만 노드 실험 클러스터에서 사용 — [블로그](https://cloud.google.com/blog/products/containers-kubernetes/how-we-built-a-130000-node-gke-cluster)), **AWS SageMaker HyperPod on EKS**(Task governance add-on이 내부적으로 Kueue 사용 — [문서](https://docs.aws.amazon.com/sagemaker/latest/dg/sagemaker-hyperpod-eks-operate-console-ui-governance-setup-task-governance.html)), Red Hat OpenShift AI(Red Hat build of Kueue), CoreWeave CKS.
+
+### Volcano
+
+| 회사 | 용도 | 규모 | 도입 이유 / 비고 | 출처 |
+|---|---|---|---|---|
+| iFLYTEK | 대규모 AI 모델 학습·추론, 공유 GPU 플랫폼 | GPU 사용률 40% 상승, 장애 복구 70% 단축(노드 수 미공개) | 자원 경합과 낮은 사용률. gang, binpack, HAMi-core(GPU 분할) 사용. 2025 CNCF End User Case Study 수상 | [CNCF](https://www.cncf.io/case-studies/iflytek/) |
+| NVIDIA (DGX Cloud 내부) | 분산 학습, 배치 추론 | L40S 4-GPU 노드 기반. 완전히 빈 노드 18 → 214대, 점유율 약 90% | gang만 쓰면 단편화가 생겨 binpack 플러그인 사용 | [NVIDIA 블로그](https://developer.nvidia.com/blog/practical-tips-for-preventing-gpu-fragmentation-for-volcano-scheduler/) (2025-03) |
+| Ruitian Capital | 퀀트 HPC 오프라인 배치 | 노드 약 200대, 하루 Pod 10만~30만 개 | YARN에서 이전. gang과 fair scheduling | [CNCF 블로그](https://www.cncf.io/blog/2021/03/26/how-ruitian-used-volcano-to-run-large-scale-offline-hpc-jobs/) (2021) |
+| ING Bank | 빅데이터 분석(Spark), TF/PyTorch | 프로젝트 400개 이상 | Hadoop/K8s 정적 분할로 야간에 자원이 놀았음. queue, DRF, reclaim | [Volcano 블로그](https://volcano.sh/blog/ING_case-en) (2022) |
+| Xiaohongshu | 추천·검색·광고 모델 학습, Flink | 파라미터 수천억 개 모델, 학습 처리량 10~20% 향상 | Pod 단위 스케줄링의 부분 할당과 deadlock 해결 | [Volcano 블로그](https://volcano.sh/blog/xiaohongshu-en) (2021) |
+| iQIYI | 딥러닝 플랫폼(TF PS/worker, Horovod/MPI) | 미공개 | Mesos에서 이전. queue, quota, gang | [Volcano 블로그](https://volcano.sh/blog/aiqiyi-en) (2021) |
+| Huawei Cloud, Tencent, Baidu, DiDi, Zoom, SenseTime, Pinterest(Ray) 등 | 학습, MPI, Spark, Ray | ADOPTERS 등재(Production, 규모 미공개) | | [adopters](https://github.com/volcano-sh/community/blob/master/adopters.md) |
+
+**플랫폼 통합**: Huawei Cloud CCE(Volcano Scheduler add-on), AWS EMR on EKS(Spark용 custom scheduler 튜토리얼), Apache Spark 3.3+(batch scheduler로 내장 지원). **한국**: kt NexR(Spark 스케줄러, Evaluation 단계)가 ADOPTERS에 등재되어 있습니다.
+
+### KAI Scheduler
+
+2025-04에 오픈소스로 공개된 CNCF Sandbox 프로젝트입니다. **오픈소스 KAI 사용 사례**와 **상용 NVIDIA Run:ai 고객 사례**를 구분했습니다.
+
+| 회사 | 구분 | 용도 | 규모 | 출처 |
+|---|---|---|---|---|
+| Nebius | 오픈소스 KAI | GPU 클라우드. 단일 GPU 풀 스케줄링, 마켓플레이스 제공 | ADOPTERS 등재(Production) | [블로그](https://nebius.com/blog/posts/nvidia-run-ai-open-source-nebius-applications) |
+| Cantina | 오픈소스 KAI | 팀 간 GPU reservation과 공정성 | ADOPTERS 등재(Production) | [KubeCon EU 2026](https://www.youtube.com/watch?v=O-OEqmvCkYg) |
+| Lightning AI | 오픈소스 KAI | 자사 플랫폼 통합 | ADOPTERS 등재 | 같은 발표 |
+| NVIDIA OSMO | 오픈소스 KAI | Physical AI(학습, 시뮬레이션) | ADOPTERS 등재(Production) | [ADOPTERS](https://github.com/kai-scheduler/KAI-Scheduler/blob/main/ADOPTERS.md) |
+| EPFL (RCP 클러스터) | 상용 Run:ai | 대학 공용 멀티테넌트 연구 GPU 클러스터 | **700+ GPU**(H200, H100, A100, V100) | [EPFL](https://www.epfl.ch/research/facilities/rcp/rcp-cluster-service-description/) |
+| London Medical Imaging & AI Centre (KCL) | 상용 Run:ai | NHS 의료영상 AI 학습 | GPU 사용률 2배(벤더 보도자료) | [보도자료](https://www.prnewswire.com/news-releases/runai-supports-ai-centre-to-speed-up-machine-learning-particularly-in-the-fight-against-covid-19-301090026.html) (2020) |
+| NVIDIA IT | 상용 Run:ai | 사내 AI factory(에이전트, RAG, LLM 벤치마크) | HGX B200 기반(GPU 수 미공개) | [NVIDIA](https://www.nvidia.com/en-us/case-studies/ai-factory-drives-enterprise-innovation-at-scale/) |
+
+**통합**: Kubeflow Trainer, KubeRay, NVIDIA Dynamo(Grove), vCluster, ZenML 등. **한국**: Todea(GKE에서 GPU 공유 벤치마크, Evaluation)가 ADOPTERS에 등재되어 있습니다.
+
+### Coscheduling 플러그인
+
+- ADOPTERS 파일이 없고, **회사 이름이 공개된 프로덕션 사례는 찾지 못했습니다.**
+- Kubeflow Trainer(`PodGroupPolicy: coscheduling`)와 Red Hat OpenShift Secondary Scheduler Operator를 통해 "gang 부품"으로 쓰입니다([Kubeflow 문서](https://trainer.kubeflow.org/en/latest/operator-guides/job-scheduling/coscheduling.html)).
+- Kubernetes 네이티브 gang scheduling(v1.35 alpha, v1.38 beta)으로 역할이 옮겨 가고 있습니다.
+
+### (참고) Apache YuniKorn
+
+Pinterest(Spark 배치, YARN 대체 — [InfoQ](https://www.infoq.com/news/2026/01/pinterest-kubernetes-bigdata/)), Cloudera Data Engineering(Spark), AWS EMR on EKS 튜토리얼 등 **Spark 중심 빅데이터 배치**에서 주로 쓰입니다. GPU/LLM 학습 쪽 공개 사례는 찾지 못했습니다.
+
+### 레퍼런스 요약
+
+| 솔루션 | 주요 사용자 | 공개 최대 규모 | 채택 성숙도 |
+|---|---|---|---|
+| Kueue | 클라우드 기반 AI 기업, 대형 인터넷·금융 (Netflix, AI21, Wayve, CMB) | GPU 약 1만 장(AI21, CMB), GKE 13만 노드 실험 | **가장 높음**. GKE, SageMaker HyperPod, OpenShift AI, CoreWeave에 내장 |
+| Volcano | 중국 인터넷·AI 기업 중심 (Huawei, Tencent, Baidu, iFLYTEK) + ING, Zoom | 노드 약 200대, 하루 Pod 30만 개(Ruitian) | 높음. Spark, Huawei CCE에 내장. 정량 규모가 공개된 사례는 적고 오래된 것이 많음 |
+| KAI Scheduler | GPU 클라우드·플랫폼 공급자 (Nebius, Lightning AI) | 오픈소스 사례 규모 미공개. 상용 Run:ai로는 EPFL 700+ GPU | 오픈소스로는 초기. 엔진 자체는 상용 Run:ai에서 검증됨 |
+| Coscheduling | Kubeflow, OpenShift를 통한 간접 사용 | 공개 사례 없음 | 낮음. Kubernetes 네이티브 gang으로 대체되는 중 |
+
+> [!WARNING]
+> 한국 기업(네이버, 카카오, 삼성, SK, KT, LG, 쿠팡, 토스)의 Production 공개 사례는 다섯 솔루션 모두에서 찾지 못했습니다. Netflix와 Pinterest 원문은 접근이 막혀 InfoQ 기사로 대신 확인했고, Wayve 수치는 2차 출처입니다.

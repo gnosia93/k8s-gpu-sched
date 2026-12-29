@@ -1,0 +1,50 @@
+# S5c 전용: TAS가 없는 flavor + cohort 밖 ClusterQueue (waitForPodsReady 검증)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-x
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: fake-gpu-notas
+spec:
+  nodeLabels:
+    role: fake-gpu
+  nodeTaints:
+  - key: role
+    value: fake-gpu
+    effect: NoSchedule
+  tolerations:
+  - key: role
+    operator: Equal
+    value: fake-gpu
+    effect: NoSchedule
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: cq-notas
+spec:
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: team-x
+  resourceGroups:
+  - coveredResources: ["cpu", "memory", "nvidia.com/gpu"]
+    flavors:
+    - name: fake-gpu-notas
+      resources:
+      - name: cpu
+        nominalQuota: "8"
+      - name: memory
+        nominalQuota: 8Gi
+      - name: nvidia.com/gpu
+        nominalQuota: 64
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: lq-notas
+  namespace: team-x
+spec:
+  clusterQueue: cq-notas

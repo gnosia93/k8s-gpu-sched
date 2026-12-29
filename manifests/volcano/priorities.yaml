@@ -1,0 +1,25 @@
+# Volcano는 Kubernetes PriorityClass를 쓴다 (PodGroup.spec.priorityClassName)
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: vc-high
+value: 1000
+preemptionPolicy: PreemptLowerPriority
+globalDefault: false
+description: "Volcano 테스트용 high"
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: vc-normal
+value: 500
+globalDefault: false
+description: "Volcano 테스트용 normal"
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: vc-low
+value: 100
+globalDefault: false
+description: "Volcano 테스트용 low"

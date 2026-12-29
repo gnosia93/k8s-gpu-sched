@@ -1,0 +1,32 @@
+# NVIDIA GPU Operator v26.7.3
+# EKS AL2023 NVIDIA AMI에는 드라이버와 container toolkit이 이미 들어 있으므로 둘 다 끈다.
+# helm upgrade --install gpu-operator nvidia/gpu-operator --version v26.7.3 -n gpu-operator --create-namespace -f manifests/gpu/gpu-operator-values.yaml
+driver:
+  enabled: false
+toolkit:
+  enabled: false
+mig:
+  strategy: mixed          # A100에서 MIG 프로파일별 자원 이름(nvidia.com/mig-1g.5gb 등)으로 노출
+devicePlugin:
+  enabled: true
+dcgmExporter:
+  enabled: true
+migManager:
+  enabled: true
+operator:
+  nodeSelector:
+    role: system
+node-feature-discovery:
+  master:
+    nodeSelector:
+      role: system
+  worker:
+    tolerations:
+    - key: nvidia.com/gpu
+      operator: Exists
+      effect: NoSchedule
+daemonsets:
+  tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule

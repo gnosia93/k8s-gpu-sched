@@ -1,0 +1,6 @@
+# KAI Scheduler v0.22.0 Helm values
+# helm upgrade --install kai-scheduler oci://ghcr.io/kai-scheduler/kai-scheduler/kai-scheduler --version v0.22.0 \
+#   -n kai-scheduler --create-namespace -f manifests/kai/values.yaml
+global:
+  nodeSelector:
+    role: system

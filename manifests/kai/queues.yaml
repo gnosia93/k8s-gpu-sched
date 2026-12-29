@@ -1,0 +1,45 @@
+# KAI 계층 Queue: gpu-pool(부모) 아래 team-a 32 / team-b 16 / team-c 16
+# quota: 보장량, limit: 상한(-1 = 제한 없음), overQuotaWeight: 남는 자원을 나눌 때 비율
+# preemptible 작업(PriorityClass < 100)만 quota를 넘어 빌려 쓸 수 있다.
+apiVersion: scheduling.run.ai/v2
+kind: Queue
+metadata:
+  name: gpu-pool
+spec:
+  resources:
+    cpu: {quota: -1, limit: -1, overQuotaWeight: 1}
+    memory: {quota: -1, limit: -1, overQuotaWeight: 1}
+    gpu: {quota: 64, limit: -1, overQuotaWeight: 1}
+---
+apiVersion: scheduling.run.ai/v2
+kind: Queue
+metadata:
+  name: team-a
+spec:
+  parentQueue: gpu-pool
+  resources:
+    cpu: {quota: 8000, limit: -1, overQuotaWeight: 1}
+    memory: {quota: 8000, limit: -1, overQuotaWeight: 1}
+    gpu: {quota: 32, limit: 64, overQuotaWeight: 1}
+---
+apiVersion: scheduling.run.ai/v2
+kind: Queue
+metadata:
+  name: team-b
+spec:
+  parentQueue: gpu-pool
+  resources:
+    cpu: {quota: 8000, limit: -1, overQuotaWeight: 1}
+    memory: {quota: 8000, limit: -1, overQuotaWeight: 1}
+    gpu: {quota: 16, limit: 64, overQuotaWeight: 1}
+---
+apiVersion: scheduling.run.ai/v2
+kind: Queue
+metadata:
+  name: team-c
+spec:
+  parentQueue: gpu-pool
+  resources:
+    cpu: {quota: 8000, limit: -1, overQuotaWeight: 1}
+    memory: {quota: 8000, limit: -1, overQuotaWeight: 1}
+    gpu: {quota: 16, limit: 64, overQuotaWeight: 1}
