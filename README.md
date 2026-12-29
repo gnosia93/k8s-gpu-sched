@@ -170,7 +170,35 @@ Queue 구성: team-a `deserved` 32 / team-b 16 / team-c 16, `capability` 64, `re
 
 ### Phase 2-2. KAI Scheduler v0.22.0
 
-진행 중입니다.
+Queue 구성: 부모 `gpu-pool` 아래 team-a `quota` 32 / team-b 16 / team-c 16, `limit` 64, `overQuotaWeight` 1. Job은 같은 batch/v1 Job에 `kai.scheduler/batch-min-member` annotation(= Pod 수)을 붙여 gang을 걸었습니다. PriorityClass는 KAI 기본값인 `train`(50)을 low/normal로, `build-preemptible`(75)을 high로 썼습니다. 모두 `backoffLimit: 6`입니다. 매니페스트: [manifests/kai/](manifests/kai/)
+
+> [!NOTE]
+> **KAI의 preemptible 구분**: PriorityClass 값이 **100 이상이면 non-preemptible**이 됩니다. non-preemptible 작업은 선점당하지 않는 대신 자기 큐의 `quota` 안에서만 실행되고 빌려 쓰기(over-quota)를 할 수 없습니다. 기본 제공 PriorityClass는 `train`(50), `build-preemptible`(75), `build`(100), `inference`(125)입니다.
+
+| ID | 시나리오 (Kueue 대응) | 실제 결과 | 판정 |
+|---|---|---|---|
+| K0 | Phase 0 deadlock 조건 (S5a) | 3번 모두 한 Job은 Pod 10개 전부 Running, 다른 Job은 0개(`OverLimit`). 낭비 없음 | ✅ [로그](results/phase2-kai/k0-gang-deadlock.md) |
+| K2 | 같은 큐 우선순위 선점 (S2) | low Job **하나의 Pod 2개를 함께** evict(필요한 16장만), team-a 32/32 유지 | ✅ [로그](results/phase2-kai/k2-priority-preemption.md) |
+| K3 | 빌려 쓰기와 회수 (S3) | A의 가장 최근 Job **하나를 통째로** 회수, 64 → 48 | ✅ [로그](results/phase2-kai/k3-borrow-reclaim.md) |
+| K4 | 공정 분배 (S4) | C의 빈 16장을 **A 8 / B 8**로 나눔(A 40, B 24). 전환 중에도 64장 모두 사용. A가 끝난 뒤 B가 48장 사용 | ✅ [로그](results/phase2-kai/k4-fair-sharing.md) |
+| K5 | 노드 부족: cordon 후 64장 Job (S5b/S5c) | "Resources were found for 7 pods while 8 are required"로 하나도 bind하지 않음. uncordon 30초 후 8개 Running | ✅ [로그](results/phase2-kai/k5-gang-node-shortage.md) |
+
+**KAI 정리**
+- 시나리오 5개가 모두 기대대로 동작했고, **선점과 회수를 gang(Job) 단위로** 해서 가장 깔끔했습니다.
+- Queue에 `preemptMinRuntime`, `reclaimMinRuntime`(최소 실행 시간을 보장한 뒤에만 선점이나 회수 허용)이 있습니다. Kueue와 Volcano에는 없는 운영 정책입니다.
+- PriorityClass 100이 preemptible 여부를 가르는 기준이라, **기존 PriorityClass 체계를 그대로 가져오면** 의도치 않게 빌려 쓰기가 막힐 수 있습니다.
+
+### Phase 2 비교: 같은 시나리오, 스케줄러별 결과
+
+| 시나리오 | 기본 kube-scheduler | Kueue | Volcano | KAI Scheduler |
+|---|---|---|---|---|
+| deadlock 조건 (Pod 10 × GPU 4 Job 2개) | ❌ deadlock 2/5, partial 3/5 | ✅ Job 단위 admission | ✅ Pod 단위 gang | ✅ Pod 단위 gang |
+| 같은 큐 우선순위 선점 | - | ✅ Job 1개 suspend | ✅ 필요한 만큼(`backoffLimit` > 0 필요) | ✅ Job 1개 통째로 |
+| 빌려 쓰기와 회수 | - | ✅ Job 1개 suspend | ✅ 필요한 만큼, Pod 단위 evict | ✅ Job 1개 통째로 |
+| 공정 분배 (빈 16장) | - | ✅ 8 / 8 | ⚠️ 0 / 16, 전환 중 GPU 놂 | ✅ 8 / 8 |
+| 노드 부족 (쿼터 ≥ 실제 GPU) | - | ✅ TAS flavor는 admission 거부 / ⚠️ TAS 없으면 timeout까지 GPU 놂 | ✅ bind하지 않음 | ✅ bind하지 않음 |
+| 선점된 Job 처리 | - | **suspend 후 재대기**(Job 실패 없음) | Pod evict(`backoffLimit: 0`이면 Job Failed) | Pod evict(`backoffLimit: 0`이면 Job Failed) |
+| 스케줄러 형태 | - | kube-scheduler 그대로 + admission | kube-scheduler 대체 | kube-scheduler 대체 |
 
 ### Phase 3~4
 
