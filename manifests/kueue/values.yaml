@@ -1,0 +1,21 @@
+# Kueue v0.21.2 Helm values
+# helm upgrade --install kueue oci://registry.k8s.io/kueue/charts/kueue --version 0.21.2 \
+#   -n kueue-system --create-namespace -f manifests/kueue/values.yaml
+enablePrometheus: false
+controllerManager:
+  nodeSelector:
+    role: system
+managerConfig:
+  structuredOverrides:
+    # S5: Pod가 timeout 안에 모두 Ready가 되지 않으면 Workload를 evict하고 다시 큐에 넣는다
+    waitForPodsReady:
+      timeout: 2m
+      recoveryTimeout: 1m
+      blockAdmission: true
+      requeuingStrategy:
+        timestamp: Eviction
+        backoffBaseSeconds: 30
+        backoffMaxSeconds: 300
+    # S4: Fair Sharing
+    fairSharing:
+      preemptionStrategies: [LessThanOrEqualToFinalShare, LessThanInitialShare]

@@ -1,0 +1,29 @@
+# ResourceFlavor와 Topology
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: Topology
+metadata:
+  name: fake-gpu-topology
+spec:
+  levels:
+  - nodeLabel: topology.example.com/block
+  - nodeLabel: topology.example.com/rack
+  - nodeLabel: kubernetes.io/hostname
+---
+# 가짜 GPU 노드 (m5.xlarge + nvidia.com/gpu patch)
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: fake-gpu
+spec:
+  nodeLabels:
+    role: fake-gpu
+  nodeTaints:
+  - key: role
+    value: fake-gpu
+    effect: NoSchedule
+  tolerations:
+  - key: role
+    operator: Equal
+    value: fake-gpu
+    effect: NoSchedule
+  topologyName: fake-gpu-topology

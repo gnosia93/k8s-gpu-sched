@@ -86,6 +86,9 @@ GPU 클러스터에서는 스케줄링과 별도로 GPU 사용률, 유휴 GPU, �
   - GPU를 하드웨어 단위로 고정 할당하던 방식을 수요 기반 동적 할당으로 바꿔 유휴 GPU를 줄였습니다.
 - **출처**: https://www.thelec.net/news/articleView.html?idxno=6494
 
+> [!TIP]
+> **"고정 할당 → 수요 기반 동적 할당"의 뜻**: 고정 할당은 GPU 서버를 팀에 통째로 묶어 두는 방식이라, 그 팀이 쓰지 않는 동안 GPU가 놀게 됩니다. 동적 할당은 GPU를 하나의 풀로 모아 작업이 들어올 때마다 나눠 주는 방식입니다. 기사에는 구현 방법이 나오지 않지만, Kubernetes에서는 Kueue의 ClusterQueue 쿼터(팀별 보장량), Cohort borrowing(남는 GPU 빌려 쓰기), reclaim(돌려받기), Fair Sharing으로 같은 구조를 만들 수 있습니다. 이 저장소의 S1, S3, S4 테스트가 이 구조를 검증합니다.
+
 > [!NOTE]
 > **EKS Hybrid Nodes**: 온프레미스나 다른 환경의 서버를 Amazon EKS 클러스터의 노드로 등록하는 기능입니다. control plane은 AWS가 관리하고 노드는 고객 데이터센터에 둡니다.
 
