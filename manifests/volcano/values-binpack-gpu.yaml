@@ -1,0 +1,30 @@
+# values.yaml과 같고, binpack이 GPU를 기준으로 점수를 매기게 한 설정 (F1 재측정용)
+# 기본 binpack 인자에는 cpu, memory만 있어서 GPU가 흩어진다(F1 첫 측정).
+# nodeorder의 leastrequested(분산 점수)도 0으로 둔다.
+custom:
+  default_ns:
+    role: system
+  scheduler_config_override: |
+    actions: "enqueue, allocate, preempt, reclaim, backfill"
+    tiers:
+    - plugins:
+      - name: priority
+      - name: gang
+        enablePreemptable: false
+      - name: conformance
+    - plugins:
+      - name: drf
+        enablePreemptable: false
+      - name: predicates
+      - name: capacity
+      - name: nodeorder
+        arguments:
+          leastrequested.weight: 0
+          balancedresource.weight: 0
+      - name: binpack
+        arguments:
+          binpack.weight: 10
+          binpack.cpu: 1
+          binpack.memory: 1
+          binpack.resources: nvidia.com/gpu
+          binpack.resources.nvidia.com/gpu: 10

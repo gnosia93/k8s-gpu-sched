@@ -7,6 +7,7 @@
 #   l1      : Workload WORKLOADS개(기본 2000) 일괄 제출 → admission 처리량, 지연 p50/p99
 #   l2      : 클러스터를 low로 채운 뒤 high 대량 제출 → 선점 횟수, 안정화 시간
 #   l4      : TAS required=rack Job 대량 제출 → 토폴로지 조건 준수율
+#   l5 <kueue|kai|volcano> : L1과 같은 Workload를 스케줄러별로 제출, Pod bind 기준 지연과 gang 깨짐 수 비교
 #   clean   : 테스트 Job 삭제
 #   destroy : 가짜 노드, 큐, KWOK 삭제
 set -euo pipefail
@@ -153,12 +154,27 @@ for i in range(count):
     prio = random.choice(prios)
     gtype = 'kwok-h100' if random.random() < 0.7 else 'kwok-a100'
     dur = random.randint(60, 300)
-    env = dict(os.environ, NAME=f"w{i:05d}", NS=f"kwok-team-{team}", QUEUE="lq", PRIORITY=prio,
+    mode = os.environ.get("SCHED_MODE", "kueue")
+    name, ns = f"w{i:05d}", f"kwok-team-{team}"
+    env = dict(os.environ, NAME=name, NS=ns,
                REPLICAS=str(rep), GPU="8", NODE_ROLE="kwok", NO_SVC="1", BACKOFF_LIMIT="6",
                POD_ANNOTATIONS=f'pod-complete.stage.kwok.x-k8s.io/delay: "{dur}s"',
                JOB_LABELS=f"gpu-sched-test/size: \"{rep}\"")
-    if tas: env['TAS_REQUIRED'] = tas
-    y = subprocess.run(["./scripts/gen-dist-job.sh"], env=env, capture_output=True, text=True, check=True).stdout
+    pre = ""
+    if mode == "kueue":
+        env.update(QUEUE="lq", PRIORITY=prio)
+        if tas: env['TAS_REQUIRED'] = tas
+    elif mode == "kai":
+        env.update(SCHEDULER="kai-scheduler", PRIORITY_CLASS="train",
+                   POD_LABELS=f"kai.scheduler/queue: {ns}",
+                   JOB_LABELS=env["JOB_LABELS"] + f"\nkai.scheduler/queue: {ns}",
+                   JOB_ANNOTATIONS=f'kai.scheduler/batch-min-member: "{rep}"')
+    elif mode == "volcano":
+        env.update(SCHEDULER="volcano", PRIORITY_CLASS="vc-normal",
+                   POD_ANNOTATIONS=env["POD_ANNOTATIONS"] + f"\nscheduling.k8s.io/group-name: {name}")
+        pre = (f"apiVersion: scheduling.volcano.sh/v1beta1\nkind: PodGroup\nmetadata:\n  name: {name}\n  namespace: {ns}\n"
+               f"spec:\n  minMember: {rep}\n  queue: {ns}\n  minResources:\n    nvidia.com/gpu: \"{rep*8}\"\n---\n")
+    y = pre + subprocess.run(["./scripts/gen-dist-job.sh"], env=env, capture_output=True, text=True, check=True).stdout
     # nodeSelector type: kwok -> gpu-type
     y = y.replace("        type: kwok\n", f"        type: kwok\n        gpu-type: {gtype}\n")
     out.append(y if y.endswith("\n") else y + "\n")
@@ -287,7 +303,90 @@ l4() {
   } | tee "$OUT/l4-tas-at-scale.md"
 }
 
+# L5: 같은 Workload 집합(L1과 같은 seed)을 스케줄러별로 제출한다.
+# 측정 기준은 Pod bind 시점이다(Job 생성 → 마지막 Pod PodScheduled). 그래서 스케줄러끼리 비교할 수 있다.
+measure_pods() {
+  local t0=$1
+  kubectl get jobs -A -o json > .tmp/l5-jobs.json
+  kubectl get pods -A -l job-name -o json > .tmp/l5-pods.json
+  python3 - .tmp/l5-jobs.json .tmp/l5-pods.json "$t0" <<'PY'
+import json, sys, datetime as dt
+P = lambda s: dt.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp()
+jobs = {f'{j["metadata"]["namespace"]}/{j["metadata"]["name"]}': j for j in json.load(open(sys.argv[1]))["items"] if j["metadata"]["namespace"].startswith("kwok-team")}
+t0 = float(sys.argv[3])
+bound = {}
+for p in json.load(open(sys.argv[2]))["items"]:
+    ns = p["metadata"]["namespace"]
+    if not ns.startswith("kwok-team"): continue
+    k = f'{ns}/{p["metadata"]["labels"]["job-name"]}'
+    c = [x for x in p.get("status", {}).get("conditions", []) if x["type"] == "PodScheduled" and x["status"] == "True"]
+    if c: bound.setdefault(k, []).append(P(c[0]["lastTransitionTime"]))
+lat, done_ts, partial, finished_n = [], [], 0, 0
+for k, j in jobs.items():
+    n = j["spec"]["parallelism"]
+    st = j.get("status", {})
+    finished = any(c["type"] == "Complete" and c["status"] == "True" for c in st.get("conditions", []))
+    b = bound.get(k, [])
+    if len(b) >= n:
+        t = max(b); lat.append(t - P(j["metadata"]["creationTimestamp"])); done_ts.append(t)
+    elif finished:
+        finished_n += 1
+    elif 0 < len(b) < n:
+        partial += 1
+def pct(a, q):
+    a = sorted(a); return a[min(len(a)-1, int(round(q/100*(len(a)-1))))] if a else float("nan")
+print(f"jobs={len(jobs)} bound={len(lat)} finished(Pod 삭제됨)={finished_n} partially_bound(gang 깨짐)={partial}")
+if lat:
+    print(f"job 생성→전체 Pod bind (s): p50={pct(lat,50):.0f} p90={pct(lat,90):.0f} p99={pct(lat,99):.0f}")
+    print(f"제출 시작 후 60s 안에 전체 bind된 Job: {len([t for t in done_ts if t - t0 <= 60])}")
+PY
+  kubectl get pods -A -l job-name -o json | jq -r '[.items[] | select(.metadata.namespace|startswith("kwok-team")) | select(.status.phase=="Running") | .spec.containers[0].resources.requests["nvidia.com/gpu"] // "0" | tonumber] | "Running Pod의 GPU 합계: \(add // 0) / 1536"'
+}
+
+l5_queues() {  # l5_queues <kai|volcano>
+  : > .tmp/l5-queues.yaml
+  if [[ $1 == kai ]]; then
+    printf 'apiVersion: scheduling.run.ai/v2\nkind: Queue\nmetadata: {name: kwok-pool}\nspec:\n  resources:\n    cpu: {quota: -1, limit: -1, overQuotaWeight: 1}\n    memory: {quota: -1, limit: -1, overQuotaWeight: 1}\n    gpu: {quota: 1536, limit: -1, overQuotaWeight: 1}\n---\n' >> .tmp/l5-queues.yaml
+  fi
+  for i in $(seq -w 0 $((TEAMS-1))); do
+    if [[ $1 == kai ]]; then
+      printf 'apiVersion: scheduling.run.ai/v2\nkind: Queue\nmetadata: {name: kwok-team-%s}\nspec:\n  parentQueue: kwok-pool\n  resources:\n    cpu: {quota: -1, limit: -1, overQuotaWeight: 1}\n    memory: {quota: -1, limit: -1, overQuotaWeight: 1}\n    gpu: {quota: %d, limit: -1, overQuotaWeight: 1}\n---\n' "$i" $((1536 / TEAMS)) >> .tmp/l5-queues.yaml
+    else
+      printf 'apiVersion: scheduling.volcano.sh/v1beta1\nkind: Queue\nmetadata: {name: kwok-team-%s}\nspec:\n  reclaimable: true\n  deserved: {cpu: "1000", memory: 10Ti, nvidia.com/gpu: "%d"}\n  capability: {cpu: "100000", memory: 1000Ti, nvidia.com/gpu: "1536"}\n---\n' "$i" $((1536 / TEAMS)) >> .tmp/l5-queues.yaml
+    fi
+  done
+  kubectl apply -f .tmp/l5-queues.yaml >/dev/null
+}
+
+l5() {  # l5 <kueue|kai|volcano>
+  local mode=${1:-kueue} N=${WORKLOADS:-2000}
+  clean
+  if [[ $mode != kueue ]]; then l5_queues "$mode"; fi
+  SCHED_MODE=$mode gen_workloads ".tmp/l5-$mode.yaml" "$N" "low:30,normal:60,high:10"
+  {
+    echo "## L5. 같은 Workload ${N}개를 $mode 로 제출 (L1과 같은 seed)"
+    echo
+    t0=$(date +%s); echo "submit start $(date -u +%T)"
+    kubectl create -f ".tmp/l5-$mode.yaml" >/dev/null 2>.tmp/l5.err || true
+    echo "submit end $(date -u +%T) ($(( $(date +%s) - t0 ))s), errors=$(grep -c . .tmp/l5.err || true)"
+    echo
+    for t in 60 180 600; do
+      sleep $(( t0 + t - $(date +%s) > 0 ? t0 + t - $(date +%s) : 0 ))
+      echo "### 제출 시작 ${t}s 후"
+      echo '```'
+      measure_pods "$t0"
+      echo '```'
+    done
+  } | tee "$OUT/l5-$mode.md"
+  clean
+  if [[ $mode == volcano ]]; then
+    for i in $(seq -w 0 $((TEAMS-1))); do kubectl -n kwok-team-$i delete podgroups.scheduling.volcano.sh --all --wait=false >/dev/null 2>&1 || true; done
+  fi
+  if [[ $mode != kueue ]]; then kubectl delete -f .tmp/l5-queues.yaml --ignore-not-found >/dev/null 2>&1 || true; fi
+}
+
 case "${1:-}" in
   install|nodes|queues|l1|l2|l4|clean|destroy) "$1" ;;
-  *) echo "usage: $0 <install|nodes|queues|l1|l2|l4|clean|destroy>"; exit 1 ;;
+  l5) shift; l5 "$@" ;;
+  *) echo "usage: $0 <install|nodes|queues|l1|l2|l4|l5 <kueue|kai|volcano>|clean|destroy>"; exit 1 ;;
 esac

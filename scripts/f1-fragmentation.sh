@@ -87,5 +87,5 @@ free_per_node() {  # 노드별 사용 GPU와 남은 GPU
   echo
   echo "**결과: big Pod Running ${big}/2** (빈 GPU는 16장)"
   rm -f "$OUT/.free"
-} | tee "$OUT/f1-$MODE.md"
+} | tee "$OUT/f1-$MODE${TAG:+-$TAG}.md"
 clean

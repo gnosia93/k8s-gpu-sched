@@ -106,6 +106,53 @@ Queue 구성: 부모 `gpu-pool` 아래 team-a `quota` 32 / team-b 16 / team-c 16
 | 선점된 Job 처리 | - | **suspend 후 재대기**(Job 실패 없음) | Pod evict(`backoffLimit: 0`이면 Job Failed) | Pod evict(`backoffLimit: 0`이면 Job Failed) |
 | 스케줄러 형태 | - | kube-scheduler 그대로 + admission | kube-scheduler 대체 | kube-scheduler 대체 |
 
+### Phase 2-3. Kueue + Volcano 조합
+
+구성: Kueue는 Phase 1과 같은 ClusterQueue(쿼터, 우선순위, 선점, TAS). Pod는 `schedulerName: volcano`와 PodGroup(minMember = Pod 수)으로 Volcano가 bind합니다. Volcano는 `enqueue, allocate, backfill` action만 켜고 제한 없는 Queue 하나(`kueue-admitted`)를 씁니다. 그래서 선점과 회수는 Kueue만 합니다. 매니페스트: [manifests/kueue-volcano/](../manifests/kueue-volcano/), 스크립트: [scripts/phase2-kueue-volcano.sh](../scripts/phase2-kueue-volcano.sh)
+
+| ID | 시나리오 | Kueue 단독 결과 | Kueue + Volcano 결과 | 판정 |
+|---|---|---|---|---|
+| KV1 | 노드 1대 cordon(실제 GPU 56, 쿼터 64), TAS 없는 flavor (S5c와 같은 조건) | Pod 7개 Running, **GPU 56장을 쥐고** 2분 동안 놂(S5c) | Kueue는 Admitted지만 **Volcano가 Pod를 하나도 bind하지 않음**(`Pending=8`, `NotEnoughResources`). 노는 GPU는 없음. 다만 Kueue 쿼터 64는 `waitForPodsReady` timeout까지 예약된 채로 남고, 이후 evict와 재admission을 반복 | ✅ GPU 낭비 없음 / ⚠️ 쿼터는 묶임 [로그](../results/phase2-kueue-volcano/kv1-node-shortage-no-tas.md) |
+| KV2 | GPU 64장이 빈 상태에서 Kueue Job(Pod 8 × GPU 8) 제출 직후 Kueue 밖 일반 Pod(GPU 8) 생성. TAS flavor (S7과 같은 조건) | 3회 모두 Pod 7개만 Running, gang 깨짐(S7 ❌) | 3회 모두 **Pod 0개 bind, 8개 Pending**. gang은 깨지지 않았고 나머지 노드 7대는 비어 있음. 단, Job은 일반 Pod가 끝날 때까지 실행되지 않음 | ✅ gang 유지 [로그](../results/phase2-kueue-volcano/kv2-race-non-kueue-pod.md) |
+| KV3 | 팀 A 쿼터를 low 2개로 채운 뒤 high 제출 (S2와 같은 조건) | low 1개 `Preempted: InClusterQueue`(S2) | 같음. Kueue가 low 1개를 suspend하자 Volcano PodGroup이 `Inqueue`(0/2)로 돌아가고, high PodGroup 2/2 Running. Volcano는 선점하지 않음 | ✅ [로그](../results/phase2-kueue-volcano/kv3-kueue-preemption.md) |
+| KV4 | Kueue TAS required=rack(Pod 2개), required=block(Pod 4개) | 같은 rack / block에 배치(S6) | Kueue가 넣은 `kubernetes.io/hostname` nodeSelector를 Volcano가 그대로 지킴. rack 하나(rack-0), block 하나(block-1)에 배치 | ✅ [로그](../results/phase2-kueue-volcano/kv4-tas-with-volcano.md) |
+
+**Kueue + Volcano 정리**
+- Kueue의 쿼터, 우선순위, 선점, TAS는 Volcano가 bind해도 그대로 동작했습니다(KV3, KV4).
+- 조합이 Kueue 단독보다 나은 곳은 **"쿼터와 실제 노드가 어긋날 때"**입니다. TAS 없는 flavor에서 노드가 모자라거나(KV1), Kueue 밖 Pod가 자리를 가져가는 경우(KV2)입니다. 이때 Volcano는 Pod를 일부만 bind하지 않습니다. 그래서 GPU를 쥔 채 노는 Pod가 생기지 않습니다.
+- 그러나 두 경우 모두 **Job이 실행되지 않는 것은 같습니다.** 그리고 Kueue 쿼터는 timeout까지 묶입니다. Kueue 단독에서도 TAS flavor(S5b)와 ValidatingAdmissionPolicy(S7b)를 쓰면 같은 문제를 admission 단계에서 막을 수 있습니다.
+- 정리하면, **TAS와 VAP를 쓸 수 있으면 Kueue 단독으로 충분합니다.** 조합이 필요한 경우는 두 가지입니다. TAS를 쓸 수 없는 환경(노드 토폴로지 label이 없음 등)이거나, 같은 노드를 Kueue 밖 작업과 꼭 나눠 써야 하는 경우입니다.
+
+### 노드 장애 (N1): 스케줄러별 비교
+
+S8과 같은 절차입니다. Pod 8 × GPU 8 Job(`backoffLimit: 6`)이 Running일 때 노드 1대를 drain하고, 90초 뒤 uncordon합니다. 대체 Pod를 놓을 자리는 없습니다.
+
+| 스케줄러 | 노드가 빠진 직후 | 남은 Pod 7개 | 노드 복구 후 | 판정 |
+|---|---|---|---|---|
+| Kueue + TAS (S8) | 30초 안에 `Evicted: NodeFailures`로 Workload 전체 evict(Job suspend) | 모두 정리됨. GPU 반환 | 다시 admit되어 8개 Running | ✅ [로그](../results/phase1/s8-node-failure.md) |
+| Volcano | PodGroup `Unknown`(7/8), 대체 Pod 1개 Pending | **계속 Running, GPU 56장을 쥐고 있음**. 실제 분산 학습이라면 통신이 멈춘 채 대기 | 대체 Pod가 bind되어 8개 Running. 하지만 남은 7개는 재시작되지 않음(실제 학습은 대개 다시 시작해야 함) | ⚠️ 장애를 gang 단위로 처리하지 않음 [로그](../results/phase2-volcano/n1-node-failure.md) |
+| KAI Scheduler | "Workload doesn't meet the minimum required number of pods (8)"로 남은 Pod를 evict | 모두 evict. GPU 반환 | **Job이 `BackoffLimitExceeded`로 Failed**. evict된 Pod 9개가 모두 실패로 집계됨 | ⚠️ 감지와 정리는 됨, 재실행 안 됨 [로그](../results/phase2-kai/n1-node-failure.md) |
+
+> [!NOTE]
+> KAI는 gang 단위로 장애를 감지하고 GPU를 반환했습니다. 하지만 batch/v1 Job에서는 evict된 Pod가 실패로 집계되어 `backoffLimit`을 넘깁니다. Job에 `podFailurePolicy`를 넣어 `DisruptionTarget` condition을 `Ignore`로 처리하면 재시도될 가능성이 있지만, 이 저장소에서는 테스트하지 않았습니다. Kueue는 Pod를 evict하는 대신 Job을 suspend하므로 이 문제가 없었습니다.
+
+### Fragmentation (F1): 스케줄러별 비교
+
+단일 Pod Job 24개(GPU 1, 2, 4, 1 반복, 합계 48장)를 차례로 제출해 노드 8대(GPU 64장)에 배치합니다. 그 뒤 GPU 8장짜리 단일 Pod Job 2개를 제출합니다. 빈 GPU는 16장이므로, 작은 Pod를 모아 배치했다면 노드 2대가 통째로 비어 있어야 합니다. 스크립트: [scripts/f1-fragmentation.sh](../scripts/f1-fragmentation.sh)
+
+| 구성 | 작은 Pod 배치 후 GPU 8장이 모두 빈 노드 | 노드별 빈 GPU | GPU 8장 Job 2개 | 판정 |
+|---|---|---|---|---|
+| Kueue, TAS 없는 flavor (배치는 kube-scheduler 기본 점수) | **0대** | 1, 0, 6, 0, 7, 2, 0, 0 | **0/2 Running** (빈 GPU 16장이 흩어짐) | ❌ [로그](../results/f1-fragmentation/f1-kueue-notas.md) |
+| Kueue + TAS flavor | **2대** | 0, 0, 0, 0, 0, 0, 8, 8 | **2/2 Running** | ✅ [로그](../results/f1-fragmentation/f1-kueue-tas.md) |
+| Volcano (`binpack` 플러그인 기본 인자) | **0대** | 0, 6, 0, 0, 0, 7, 0, 3 | **0/2 Running** | ❌ [로그](../results/f1-fragmentation/f1-volcano.md) |
+| Volcano (`binpack.resources: nvidia.com/gpu`) | 🧪 재측정 예정 | | | [설정](../manifests/volcano/values-binpack-gpu.yaml) |
+| KAI Scheduler (기본 설정) | **2대** | 0, 0, 0, 0, 0, 0, 8, 8 | **2/2 Running** | ✅ [로그](../results/f1-fragmentation/f1-kai.md) |
+
+**Fragmentation 정리**
+- **Kueue TAS와 KAI는 기본 설정만으로 GPU를 모아 배치했습니다.** Kueue TAS는 Pod 배치(노드 선택)를 Kueue가 직접 정하기 때문에, TAS가 없는 flavor와 결과가 완전히 달랐습니다.
+- **TAS 없이 kube-scheduler에 배치를 맡기면** 기본 점수(`LeastAllocated`)가 Pod를 분산시킵니다. 그래서 빈 GPU 16장이 있어도 8장짜리 Pod가 들어가지 못했습니다. kube-scheduler의 `NodeResourcesFit` 점수 전략을 `MostAllocated`로 바꾸는 방법도 있습니다. 하지만 EKS에서는 kube-scheduler 설정을 바꿀 수 없어 별도 scheduler profile을 배포해야 합니다.
+- **Volcano의 `binpack`은 기본 인자에 GPU가 없습니다.** 그래서 GPU 기준으로는 모아 주지 않았습니다. GPU를 `binpack.resources`에 넣은 설정으로 다시 측정합니다.
+
 ### Phase 3~4
 
 실제 GPU(L4, A100 MIG)와 KWOK 대규모 테스트 결과를 이어서 채웁니다.
