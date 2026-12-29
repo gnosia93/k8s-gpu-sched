@@ -36,7 +36,7 @@
 | 토폴로지 (rack/block) | ✅ (S6, S6b) | ✅ Kueue TAS를 Volcano가 지킴 (KV4) | ➖ HyperNode | ➖ |
 | 노드 장애 후 재스케줄링 | ✅ 전체 evict 후 재실행 (S8) | ➖ (Kueue가 담당할 것으로 예상, 미검증) | ⚠️ 남은 Pod가 GPU를 쥔 채 실행 (N1) | ⚠️ 남은 Pod 정리, Job은 Failed (N1) |
 | fragmentation 방지 | ✅ TAS가 모아서 배치 (F1). TAS 없으면 ❌ | ➖ Volcano binpack 설정에 따름 | ❌ 기본 설정 (F1), GPU binpack 설정은 🧪 | ✅ 기본 설정 (F1) |
-| GPU 나눠 쓰기 | ⚠️ MIG 쿼터만 (G4 미검증) | ⚠️ | ⚠️ | ✅ fraction (G3) |
+| GPU 나눠 쓰기 | ⚠️ 직접 나누지 않음. GPU Operator가 MIG로 미리 나눈 조각(`nvidia.com/mig-1g.5gb` 등)이나 time-slicing 복제본을 **쿼터로 세기만** 함 (G3 time-slicing ✅, A100 MIG 실제 테스트 G4는 p4d 용량 부족으로 못 함) | ⚠️ Kueue와 같음 | ⚠️ 직접 나누지 않음 (device plugin 기능 사용) | ✅ 스케줄러가 소수 단위로 나눔 (`gpu-fraction: 0.5`, G3). 메모리 격리는 없음 |
 | 대규모 처리량 (노드 192대, GPU 1,536장) | 🧪 (L1, L2, L4) | | 🧪 (L5) | 🧪 (L5) |
 
 ## 3. 현재까지의 결론 (2026-12-29)
