@@ -91,6 +91,7 @@ S0, S2, S3, S4, S5를 Volcano, KAI Scheduler로 실행하고(Coscheduling 플러
 ### Phase 5. 정리
 - 고객 정책 지원표: [policy-support.md](policy-support.md)
 - README 갱신
+- AWS 리소스 삭제(2026-12-29 17:16 UTC 완료): 클러스터 밖에서 만든 리소스(추가 subnet, VPC endpoint, private ECR)를 먼저 지운 뒤 `eksctl delete cluster --name k8s-gpu-sched --region ap-northeast-2 --disable-nodegroup-eviction`. 추가 subnet을 남겨 두면 eksctl의 VPC stack 삭제가 실패합니다.
 
 ## 4. 비용 (ap-northeast-2 On-Demand)
 

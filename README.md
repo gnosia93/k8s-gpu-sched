@@ -63,6 +63,9 @@
 - **마감 시각 기반 우선순위 올리기는 Kueue가 가장 쉽습니다.** label 하나를 바꾸는 operator로 됩니다(S11). Volcano도 PodGroup을 바꾸면 되지만, 선점이 Pod 단위라 gang이 반쯤 남습니다(V11). KAI는 아직 시작하지 않은 Job을 다시 만드는 방식으로만 됩니다(K11). 정렬 규칙 자체를 바꾸려면 Volcano·KAI·kube-scheduler는 plugin을 넣어 이미지를 다시 빌드해야 하고, Kueue는 plugin이 없어 API 수준 확장만 씁니다([custom-scheduling.md](docs/custom-scheduling.md)).
 - **학습 시작 시간은 스케줄러보다 이미지 경로가 더 크게 좌우했습니다.** 10GB 이미지를 노드 128대가 받을 때 public registry + NAT gateway는 13분, private ECR + VPC endpoint는 4.6분이었습니다(I1). 미리 받아 두면 1초입니다.
 
+> [!NOTE]
+> **테스트 환경은 2026-12-29 17:16 UTC에 모두 삭제했습니다.** EKS 클러스터 `k8s-gpu-sched`(node group 9개, KWOK 가짜 노드 포함), eksctl이 만든 VPC·NAT gateway·보안 그룹·IAM role, 추가로 만든 AZ 2c subnet, 이미지 pull 측정용 VPC endpoint와 private ECR repository `i1/pytorch-training`이 대상입니다. 다시 만들려면 `eksctl create cluster -f infra/cluster.yaml`부터 [docs/test-plan.md](docs/test-plan.md) 순서대로 진행합니다.
+
 ### 남은 검증
 
 | ID | 내용 | 상태 |
