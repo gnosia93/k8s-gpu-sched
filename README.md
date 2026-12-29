@@ -2,6 +2,8 @@
 
 대규모 GPU(Graphics Processing Unit) 클러스터에서 **어떤 스케줄러(또는 조합)를 써야 하는가**를 Amazon EKS(Amazon Elastic Kubernetes Service)에서 직접 테스트해 정리한 저장소입니다. 비교 대상은 [Kueue](https://kueue.sigs.k8s.io/docs/overview/), [Volcano](https://volcano.sh/en/docs/), [KAI Scheduler](https://github.com/kai-scheduler/KAI-Scheduler), Kueue + Volcano 조합입니다.
 
+**바로 가기:** [아키텍처 다이어그램](docs/architecture.md) · [기본 정책 비교와 custom scheduling 구현 방법](docs/custom-scheduling.md) · [테스트 결과 상세](docs/test-results.md) · [이미지 다운로드 측정](docs/image-pull.md)
+
 > [!NOTE]
 > 표시: ✅ 테스트로 확인 · ⚠️ 동작하지만 한계 있음 · ❌ 안 됨 · 🧪 테스트 예정 또는 alpha · ➖ 기능은 있으나 미검증.
 > 괄호 안은 테스트 ID입니다(S = Kueue, V = Volcano, K = KAI, KV = Kueue + Volcano, G = 실제 GPU, L = [KWOK(Kubernetes WithOut Kubelet)](https://kwok.sigs.k8s.io/) 대규모, I = 컨테이너 이미지 다운로드, F = fragmentation, N = 노드 장애). 상세는 [docs/test-results.md](docs/test-results.md)에 있습니다.
