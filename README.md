@@ -1,4 +1,4 @@
-# k8s-gpu-scheduling
+# k8s-gpu-sched
 
 대규모 GPU(Graphics Processing Unit) 클러스터에서 **어떤 스케줄러(또는 조합)를 써야 하는가**를 Amazon EKS(Amazon Elastic Kubernetes Service)에서 직접 테스트해 정리한 저장소입니다. 비교 대상은 [Kueue](https://kueue.sigs.k8s.io/docs/overview/), [Volcano](https://volcano.sh/en/docs/), [KAI Scheduler](https://github.com/kai-scheduler/KAI-Scheduler), Kueue + Volcano 조합입니다.
 
