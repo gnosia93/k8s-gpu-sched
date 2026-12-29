@@ -153,6 +153,21 @@ S8과 같은 절차입니다. Pod 8 × GPU 8 Job(`backoffLimit: 6`)이 Running�
 - **TAS 없이 kube-scheduler에 배치를 맡기면** 기본 점수(`LeastAllocated`)가 Pod를 분산시킵니다. 그래서 빈 GPU 16장이 있어도 8장짜리 Pod가 들어가지 못했습니다. kube-scheduler의 `NodeResourcesFit` 점수 전략을 `MostAllocated`로 바꾸는 방법도 있습니다. 하지만 EKS에서는 kube-scheduler 설정을 바꿀 수 없어 별도 scheduler profile을 배포해야 합니다.
 - **Volcano의 `binpack`은 기본 인자에 GPU가 없습니다.** 그래서 GPU 기준으로는 모아 주지 않았습니다. GPU를 `binpack.resources`에 넣은 설정으로 다시 측정합니다.
 
-### Phase 3~4
+### Phase 3. 실제 GPU (g6.xlarge, NVIDIA L4 × 1, 2대)
 
-실제 GPU(L4, A100 MIG)와 KWOK 대규모 테스트 결과를 이어서 채웁니다.
+GPU Operator v26.7.3(드라이버는 EKS AMI 사용), device plugin v0.20.2. 스크립트: [scripts/gen-gpu-job.sh](../scripts/gen-gpu-job.sh), [scripts/phase3-g3-sharing.sh](../scripts/phase3-g3-sharing.sh)
+
+| ID | 시나리오 | 결과 | 판정 |
+|---|---|---|---|
+| G1 | GPU Operator + device plugin으로 GPU 인식 | 노드 2대 모두 `nvidia.com/gpu: 1`, NVIDIA L4 23,034 MiB, driver 580.196.11. Pod 안 `nvidia-smi -L` 정상 | ✅ [로그](../results/phase3/g1-nvidia-smi.md) |
+| G2 | Kueue flavor `l4`(쿼터 GPU 2, TAS zone→hostname), Pod 2 × L4 1 Job 2개 | 첫 Job이 노드 2대에 하나씩 배치되어 서로 다른 GPU UUID로 실행. 두 번째 Job은 쿼터 대기 후 첫 Job이 끝나자 admit | ✅ [로그](../results/phase3/g2-kueue-l4-gang.md) |
+| G3a | device plugin time-slicing(replicas 4) | 노드 allocatable 1 → 4. `nvidia.com/gpu: 1` Pod 4개가 **같은 GPU UUID**로 실행. 메모리와 오류 격리는 없음 | ✅ (격리 없음 주의) [로그](../results/phase3/g3-gpu-sharing.md) |
+| G3b | KAI fractional GPU(`gpu-fraction: 0.5`) | Pod 2개가 같은 L4에서 실행. KAI가 `kai-resource-reservation`에 reservation Pod를 띄워 GPU 1장을 잡고 나눔. 메모리 상한은 강제되지 않음 | ✅ [로그](../results/phase3/g3-gpu-sharing.md) |
+| G4 | A100 MIG(`all-balanced`) + Kueue MIG 프로파일 쿼터 | p4d.24xlarge `InsufficientInstanceCapacity`(ap-northeast-2b, 2d, 2026-12-29 두 차례 시도) | **미검증** [준비된 매니페스트](../manifests/gpu/kueue-mig.yaml) |
+
+> [!NOTE]
+> Kueue는 GPU를 나누지 않습니다. time-slicing이나 MIG로 나뉜 resource(`nvidia.com/gpu` 복제본, `nvidia.com/mig-1g.5gb` 등)를 **쿼터로 세기만** 합니다. 소수 단위 요청(0.5장)을 스케줄러가 직접 다루는 것은 이 저장소에서 비교한 것 중 KAI뿐입니다.
+
+### Phase 4. KWOK 대규모 (가짜 노드 192대, GPU 1,536장)
+
+진행 중입니다.

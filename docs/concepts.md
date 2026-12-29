@@ -90,7 +90,7 @@ Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang s
 | | 노드 장애 후 재배치 | ✅ TAS `NodeFailures`로 전체 evict 후 재admission | S8 | ➖ | - |
 | 활용률 | 작은 Job으로 빈자리 채우기 | ⚠️ `BestEffortFIFO`로 뒤 Job admission. 큰 Job 자리 예약은 없어서 큰 Job이 계속 밀릴 수 있음 | S1 | ⚠️ backfill. 큰 Job 보호 방식은 미검증 | - |
 | | 단편화 해소 (Pod 재배치) | ❌ | - | ➖ consolidation | - |
-| | GPU 나눠 쓰기 | ⚠️ MIG 프로파일을 resource로 쿼터만 관리. 분할은 GPU Operator가 함 | G3, G4(예정) | ✅ `gpu-fraction` | G3 (L4 1장에 0.5 × 2) |
+| | GPU 나눠 쓰기 | ⚠️ MIG 프로파일을 resource로 쿼터만 관리. 분할은 GPU Operator가 함 | G3 (G4 MIG는 용량 부족으로 미검증) | ✅ `gpu-fraction` | G3 (L4 1장에 0.5 × 2) |
 | | 여러 GPU 종류 (H100/A100) | ➖ ResourceFlavor + `flavorFungibility` | Phase 4 | ➖ nodeSelector, Queue별 resource | - |
 | 확장 | 오토스케일 연동 | ➖ ProvisioningRequest (Cluster Autoscaler) | - | ➖ Pending Pod로 Karpenter/CA 동작 | - |
 | | 멀티 클러스터 | ➖ MultiKueue | - | ❌ | - |
