@@ -175,7 +175,7 @@ cold() {  # 재측정: 한 번도 받지 않은 이미지로 8대 동시 → war
     echo "## I1 재측정 (cold 이미지)"
     echo
     echo "- run1의 purge가 containerd content를 지우지 못해서, 노드에 한 번도 받은 적 없는 이미지로 다시 쟀다"
-    echo "- 노드: m5.xlarge 8대(AZ 2a 3대, 2b 3대, 2d 2대), gp3 80GB(3000 IOPS, 125 MiB/s), EKS AL2023 기본 containerd, public ECR, NAT gateway 1개(AZ 2a)"
+    echo "- 노드: m5.xlarge 8대(AZ 2a 3대, 2b 3대, 2d 2대), gp3 80GB(3000 IOPS, 125 MiB/s), EKS AL2023 기본 containerd, 경로: $via"
     echo
     echo "### I1b. 노드 8대가 동시에 받을 때"
     echo
@@ -223,12 +223,13 @@ scale_ng() {  # scale_ng <N>: pull-test node group을 N대로 맞추고 Ready �
 
 scale() {  # 16/32/64/128/256대: 단계마다 새 노드(이미지 없음)에서 동시에 받는다
   local IMG=${IMAGE_B:-public.ecr.aws/deep-learning-containers/pytorch-training:2.5.1-gpu-py311-cu124-ubuntu22.04-ec2}
-  local f="$OUT/i1-image-pull-scale.md"
+  local f=${SCALE_OUT:-$OUT/i1-image-pull-scale.md}
+  local via=${VIA:-public ECR, NAT gateway 1개(AZ 2a) 경유}
   [[ -f "$f" ]] || {
-    echo "## I1 확장: 노드 수를 2배씩 늘리며 동시에 받을 때"
+    echo "## I1 확장: 노드 수를 2배씩 늘리며 동시에 받을 때 ($via)"
     echo
     echo "- 이미지: \`$IMG\` (압축 10.2GB, I1b 8대와 같은 이미지)"
-    echo "- 노드: m5.xlarge / m6i.xlarge / m7i.xlarge 혼합(vCPU 4, 16GiB), AZ 2a/2b/2d, gp3 80GB(3000 IOPS, 125 MiB/s), EKS AL2023 기본 containerd, public ECR, NAT gateway 1개(AZ 2a)"
+    echo "- 노드: m5.xlarge / m6i.xlarge / m7i.xlarge 혼합(vCPU 4, 16GiB), AZ 2a/2b/2d, gp3 80GB(3000 IOPS, 125 MiB/s), EKS AL2023 기본 containerd, 경로: $via"
     echo "- 단계마다 node group을 0대로 줄였다가 다시 늘려 모든 노드가 처음 받는(cold) 상태에서 잰다"
     echo "- Pod는 한 번의 \`kubectl apply\`로 만들고 \`nodeName\`으로 노드에 바로 놓는다"
   } > "$f"
