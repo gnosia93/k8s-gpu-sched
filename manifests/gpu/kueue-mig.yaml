@@ -1,0 +1,40 @@
+# G4: A100 MIG 자원을 Kueue로 스케줄링
+# all-balanced (A100 40GB 1장당 1g.5gb x2, 2g.10gb x1, 3g.20gb x1) x 8장
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: a100-mig
+spec:
+  nodeLabels:
+    gpu-type: a100
+  tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: cq-mig
+spec:
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: team-gpu
+  resourceGroups:
+  - coveredResources: ["cpu", "memory", "nvidia.com/mig-1g.5gb", "nvidia.com/mig-2g.10gb", "nvidia.com/mig-3g.20gb"]
+    flavors:
+    - name: a100-mig
+      resources:
+      - {name: cpu, nominalQuota: "90"}
+      - {name: memory, nominalQuota: 900Gi}
+      - {name: nvidia.com/mig-1g.5gb, nominalQuota: 16}
+      - {name: nvidia.com/mig-2g.10gb, nominalQuota: 8}
+      - {name: nvidia.com/mig-3g.20gb, nominalQuota: 8}
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: lq-mig
+  namespace: team-gpu
+spec:
+  clusterQueue: cq-mig

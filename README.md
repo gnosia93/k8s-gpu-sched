@@ -39,9 +39,34 @@ Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang s
 
 > [!NOTE]
 > **TAS (Topology-Aware Scheduling)**: 노드가 물리적으로 어디에 있는지(같은 rack, 같은 block 등)를 고려해 Pod를 배치하는 Kueue 기능입니다. 분산 학습은 GPU끼리 통신이 많아서, 같은 rack 안에 모여 있을수록 빠릅니다.
+>
+> ```
+>           [ 데이터센터 ]
+>          /              \
+>    [block-0]          [block-1]        ← 스위치 묶음 (멀리 떨어짐)
+>     /     \            /     \
+> [rack-0][rack-1]  [rack-2][rack-3]     ← 같은 rack = 같은 스위치 아래
+> ```
+>
+> - 관리자는 노드 label로 계층(block → rack → hostname)을 `Topology` 객체에 정의합니다. AWS에서는 EC2 instance topology가 주는 `topology.k8s.aws/network-node-layer-*` label을 쓸 수 있습니다.
+> - 사용자는 Job에 **required**(반드시 같은 rack/block 안, 안 되면 대기) 또는 **preferred**(가능하면 같은 단위 안, 안 되면 가장 가까운 곳에 나눔)를 지정합니다.
+> - Kueue가 admission 단계에서 **실제 노드별 남은 GPU**를 보고 자리를 계산합니다. 그래서 노드가 부족하면 admission 자체를 막아 주는 효과도 있습니다(테스트 S5b).
+
+> [!IMPORTANT]
+> **Kueue가 보는 "남은 GPU"는 쿼터 숫자입니다.** TAS가 없으면 Kueue는 ClusterQueue의 `nominalQuota`에서 이미 admit한 양을 뺀 **숫자만 보고** admit합니다. 실제 노드에 빈 GPU가 있는지는 보지 않습니다. 그래서 노드 장애나 cordon, Kueue를 거치지 않은 Pod, **단편화**(노드 8대에 1장씩 비어 있는데 Pod 하나가 8장을 요구하는 경우) 때문에 쿼터와 실제 상태가 어긋나면 admit 후 Pod 일부만 뜹니다(테스트 S5c: 쿼터 64, 실제 56인데 64장 Job을 admit).
+>
+> TAS의 **목적은 위치**지만, 위치를 계산하려면 노드별 빈 GPU를 알아야 하므로 **부수 효과로 실제 용량을 확인**하게 됩니다(테스트 S5b). 노드 계층이 따로 없어도 hostname 한 단계짜리 Topology로 이 효과를 얻을 수 있습니다.
 
 ### Kueue의 한계
 - **Kueue는 admission 단계만 담당합니다.** Pod를 실제 노드에 배치하는 일은 kube-scheduler가 합니다. 그래서 Pod 단위의 엄격한 gang scheduling(co-scheduling)과는 다릅니다. 예외로 TAS를 쓰면 Kueue가 Pod에 scheduling gate와 nodeSelector를 넣어서 배치에도 관여합니다.
+- **Kueue만으로 gang이 충분한가**는 구성에 따라 다릅니다.
+
+  | 구성 | 평가 | 근거 |
+  |---|---|---|
+  | GPU 노드를 Kueue 전용으로 두고 TAS flavor + `waitForPodsReady` | 실무적으로 충분 | S5a(deadlock 없음), S5b(노드 부족 시 admission 거부) |
+  | TAS 없이 쿼터만 사용 | 부족. 쿼터와 실제 노드가 어긋나면 timeout까지 GPU가 놀고 재시도를 반복 | S5c |
+  | Kueue를 거치지 않는 Pod가 같은 GPU 노드를 사용 | 부족. admission과 bind 사이에 다른 Pod가 자리를 차지해 gang이 깨짐(3회 중 3회). ValidatingAdmissionPolicy로 Kueue 밖 GPU Pod를 막으면 해결 | S7, S7b |
+  | MPI처럼 모든 Pod의 동시 bind가 꼭 필요한 작업 | Pod 단위 gang(Volcano, KAI, Coscheduling)이 더 확실 | V5, K5 |
 - Pod 단위 gang scheduling이 필요하면 아래 대안이 있습니다.
 - 사용량에 따라 우선순위를 동적으로 바꾸거나, 데드라인/SLA로 정렬하는 등 고객 고유의 비즈니스 규칙은 기본 기능만으로 표현하기 어려울 수 있습니다.
 
@@ -149,10 +174,14 @@ Pod 수가 많을수록 Job controller가 Pod를 묶음 단위로 만들면서 �
 | S5c | S5b와 같은 상황, TAS 없는 flavor | waitForPodsReady로 evict 후 재대기 | Admitted → Pod 7개 Running, 1개 Pending → 2분 뒤 `EvictedDueToPodsReadyTimeout` → Pod 삭제 후 다시 admit(requeue count=1) | ⚠️ 동작하지만 timeout까지 **GPU 56장이 놀고**, 노드가 복구되지 않으면 계속 반복 [로그](results/phase1/s5c-wait-for-pods-ready.md) |
 | S6 | TAS required=rack / block | 같은 rack / block에만 배치, 안 들어가면 Pending | Pod 2개 → 같은 rack. Pod 4개 → 같은 block. rack에 안 들어가는 Pod 3개 → `TopologyPlacementFailed`로 Pending | ✅ [로그](results/phase1/s6-tas.md) |
 | S6b | TAS preferred=rack, rack 하나를 넘는 Job | 가까운 곳에 최소한으로 나눠 배치 | Pod 3개 → block-0 안 rack 2개. Pod 5개 → block-1 전체 + 1개 | ✅ [로그](results/phase1/s6b-tas-preferred.md) |
+| S7 | GPU 64장이 빈 상태에서 Kueue Job(Pod 8 × GPU 8)을 제출하고 바로 Kueue 밖 일반 Pod(GPU 8) 생성. TAS flavor | Kueue Job이 깨지지 않음 | 3회 모두 **일반 Pod가 노드 하나를 차지해 Kueue Job은 Pod 7개 Running, 1개 Pending**. TAS는 admission 시점의 노드 상태만 봄 | ❌ [로그](results/phase1/s7-race-non-kueue-pod.md) |
+| S7b | S7 + ValidatingAdmissionPolicy (`kueue.x-k8s.io/cluster-queue-name` label이 없는 GPU Pod 거부) | 일반 Pod 거부, Kueue Pod는 정상 | 일반 Pod는 `denied request`로 생성 실패. Kueue Job Pod 8개 모두 Running(label `cq-team-a`) | ✅ [로그](results/phase1/s7b-deny-non-kueue-gpu-pod.md) [정책](manifests/kueue/04-deny-gpu-without-queue.yaml) |
+| S8 | Pod 8 × GPU 8 Job 실행 중 노드 1대 drain(대체 자리 없음) → 90초 뒤 uncordon | Workload 전체 evict 후 노드 복구 시 재실행 | drain 30초 안에 `Evicted: NodeFailures`로 **Workload 전체 evict**(남은 Pod 7개도 정리). 노드가 모자란 동안 `TopologyPlacementFailed`로 재admission 보류. uncordon 후 다시 Admitted, 64장 사용 | ✅ [로그](results/phase1/s8-node-failure.md) |
 
 **Phase 1 정리**
 - Kueue는 쿼터, 우선순위 선점, cohort 빌려 쓰기와 회수, Fair Sharing을 **설정만으로** 기대대로 처리했습니다.
 - **deadlock을 막는 방식은 "Job 단위 admission"입니다.** Job 전체 쿼터가 확보될 때만 Pod를 만들기 때문에 Phase 0의 deadlock과 partial이 생기지 않았습니다.
+- **Kueue를 거치지 않는 GPU Pod는 gang을 깹니다(S7).** Kueue가 admission한 뒤 kube-scheduler가 bind하기 전에 다른 Pod가 자리를 가져갈 수 있습니다. GPU 노드를 Kueue 전용으로 쓰려면 **ValidatingAdmissionPolicy로 Kueue 밖 GPU Pod를 막는 것**이 필요합니다(S7b). 정책은 Kueue가 admission 때 Pod에 붙이는 `kueue.x-k8s.io/cluster-queue-name` label을 확인합니다. `queue-name` label은 Pod에 복사되지 않으므로 이 label로 검사하면 Kueue Pod까지 막힙니다(첫 실행에서 실제로 발생). 다만 사용자가 일반 Pod에 이 label을 직접 붙이면 통과하므로, 엄격하게 하려면 Kueue가 관리하는 Pod인지(ownerReference가 Kueue 연동 Job인지, scheduling gate 등)를 추가로 확인해야 합니다.
 - 쿼터는 숫자일 뿐이라 **실제 노드 상태**(cordon, 장애)와 어긋날 수 있습니다. 이때 TAS를 켠 flavor는 admission 단계에서 막아 주고, TAS가 없으면 `waitForPodsReady` timeout 동안 GPU가 놉니다. **GPU flavor에는 TAS를 켜 두는 것을 권장합니다.**
 
 ### Phase 2-1. Volcano v1.16.1
@@ -283,3 +312,44 @@ Pinterest(Spark 배치, YARN 대체 — [InfoQ](https://www.infoq.com/news/2026/
 
 > [!WARNING]
 > 한국 기업(네이버, 카카오, 삼성, SK, KT, LG, 쿠팡, 토스)의 Production 공개 사례는 다섯 솔루션 모두에서 찾지 못했습니다. Netflix와 Pinterest 원문은 접근이 막혀 InfoQ 기사로 대신 확인했고, Wayve 수치는 2차 출처입니다.
+
+---
+
+## 7. 선점 정책 지원 현황과 Kueue 확장
+
+### 기본 기능으로 안 되거나 제한적인 선점 관련 정책
+
+| # | 정책 | Kueue v0.21.2 | Volcano v1.16.1 | KAI Scheduler v0.22.0 |
+|---|---|---|---|---|
+| 1 | 최소 실행 시간 보장 ("시작 후 30분은 선점 금지") | ❌ ClusterQueue preemption 필드에 없음 | 확인 못 함 | ✅ Queue `preemptMinRuntime`, `reclaimMinRuntime` |
+| 2 | 선점 유예 (checkpoint 저장 시간 주기) | ⚠️ `terminationGracePeriodSeconds`로 SIGTERM 후 대기만 | ⚠️ 같음 | ✅ PodGroup `preemptionDelay` |
+| 3 | 선점 빈도 제한 ("10분에 5회까지") | 🧪 alpha `PreemptionLimit` (`limit`, `windowSeconds`) | ❌ | 확인 못 함 |
+| 4 | 선점 대상 선택 규칙 커스터마이즈 | 🧪 alpha `PreemptionConfig` (label selector, Workload 숫자 label 비교) | ❌ 플러그인 개발 필요 | ❌ |
+| 5 | 데드라인/SLA 기반 선점 | ❌ | ❌ | ❌ |
+| 6 | 사용량 기반 동적 우선순위 | ⚠️ Admission Fair Sharing은 순서만 바꿈 | ⚠️ proportion/DRF로 일부 | ⚠️ fairness로 일부 |
+| 7 | 스케줄러 밖 Pod 단위 선점이 gang을 깨는 것 차단 | ❌ 제어 불가 (S7에서 경합 확인) | 자체 스케줄러라 해당 없음 | 자체 스케줄러라 해당 없음 |
+| 8 | 일부 Pod만 선점 (Job을 줄여서 계속 실행) | 🧪 `ElasticJobsViaWorkloadSlices` 확인 필요 | 확인 못 함 | 확인 못 함 |
+
+> [!NOTE]
+> 🧪는 Kueue 0.21.2 CRD에서 확인한 **alpha API**입니다(feature gate `ConfigurablePreemptions`, `ConfigurablePreemptionLimits`, 기본 꺼짐). 동작은 S10에서 확인하고, alpha라서 이후 버전에서 바뀔 수 있습니다.
+
+### Kueue 위에 확장으로 개발할 수 있는가
+
+Kueue에는 kube-scheduler 같은 plugin 인터페이스가 없어서 **선점 알고리즘 자체를 바꾸려면 fork**해야 합니다. 다만 아래 확장 지점을 쓰면 **Kueue 바깥의 작은 controller**로 대부분의 정책을 만들 수 있습니다.
+
+| 확장 지점 | 동작 | 만들 수 있는 정책 |
+|---|---|---|
+| Job의 `kueue.x-k8s.io/priority-class` label 변경 | Workload 우선순위가 갱신됨(`JobsWatchWorkloadPriorityClasses` 기본 켜짐) | 데드라인이 다가오면 우선순위 올리기(5), 사용량 많은 팀 내리기(6) — S9에서 확인 |
+| Workload 숫자 label + `PreemptionConfig` (alpha) | controller가 붙인 숫자 label을 비교해서 선점 후보 결정 | 최소 실행 시간 보장(1), checkpoint 기반 대상 선택(4) — S10에서 확인 |
+| `PreemptionLimit` (alpha) | 시간 창당 선점 횟수 제한 | 선점 빈도 제한(3) |
+| AdmissionCheck + 커스텀 controller | admission 전에 외부 controller가 Ready/Retry 판단(ProvisioningRequest, MultiKueue가 이 API로 구현됨) | 예산, 승인, 데드라인 충족 가능성, 외부 용량 확인 |
+| Workload `spec.active: false` | 외부에서 Workload 비활성화(evict, 재admission 금지) | 최대 실행 시간, 예산 초과 시 중단 |
+| ValidatingAdmissionPolicy (Kubernetes) | Kueue를 거치지 않은 GPU Pod 생성 차단 | 스케줄러 밖 경합 예방(7) — S7b |
+| jobframework / `externalFrameworks` | 자체 CRD를 Kueue Job으로 연동 | 사내 학습 플랫폼 CRD 연동 |
+
+> [!TIP]
+> **예: "시작 후 30분 선점 금지"를 Kueue에서 만들기**
+> 1. controller가 Admitted Workload를 watch하다가 숫자 label `example.com/protected=1`을 붙이고, admit 30분 뒤 0으로 바꿉니다.
+> 2. `PreemptionConfig` rule에서 `protected` 값을 비교해 보호 중인 Workload를 후보에서 뺍니다.
+>
+> PreemptionConfig가 기본 후보를 **제외**할 수 있는지, 후보를 **추가**만 하는지는 CRD 설명만으로는 분명하지 않습니다(`activationPolicy.trigger`의 `InsufficientQuota`는 추가 쪽으로 읽힘). S10에서 확인합니다.

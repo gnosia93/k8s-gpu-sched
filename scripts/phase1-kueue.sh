@@ -26,7 +26,7 @@ clean() {
 submit() {
   local team=$1 name=$2 replicas=$3 gpu=$4 prio=$5 dur=${6:-900}
   shift 6 || shift $#
-  env NAME="$name" NS="$team" QUEUE="lq-$team" PRIORITY="$prio" REPLICAS="$replicas" GPU="$gpu" DURATION="$dur" "$@" \
+  env BACKOFF_LIMIT="${BACKOFF_LIMIT:-0}" NAME="$name" NS="$team" QUEUE="lq-$team" PRIORITY="$prio" REPLICAS="$replicas" GPU="$gpu" DURATION="$dur" "$@" \
     ./scripts/gen-dist-job.sh | kubectl create -f - >/dev/null
   echo "$(date -u +%T) submitted $team/$name replicas=$replicas gpu/pod=$gpu prio=$prio"
 }
@@ -272,9 +272,151 @@ s6b() {  # preferred가 rack 하나를 넘는 경우
   clean
 }
 
+rogue_pod() {  # Kueue를 거치지 않는 일반 GPU Pod
+cat <<YAML | kubectl create -f - 2>&1
+apiVersion: v1
+kind: Pod
+metadata:
+  name: $1
+  namespace: team-b
+  labels: {app.kubernetes.io/part-of: gpu-sched-test, app: rogue}
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  tolerations: [{key: role, operator: Equal, value: fake-gpu, effect: NoSchedule}]
+  nodeSelector: {role: fake-gpu}
+  containers:
+  - name: c
+    image: public.ecr.aws/docker/library/busybox:1.36
+    command: ["sleep", "600"]
+    resources: {requests: {cpu: 10m, nvidia.com/gpu: 8}, limits: {nvidia.com/gpu: 8}}
+YAML
+}
+
+s7() {  # Kueue 밖 Pod와의 경합
+  local TRIALS=${TRIALS:-3}
+  {
+    echo "## S7. Kueue를 거치지 않은 GPU Pod와의 경합 (TAS flavor)"
+    echo
+    echo "GPU 64장이 모두 비어 있을 때 Kueue Job(Pod 8 x GPU 8 = 64)을 제출하고, 바로 이어서 Kueue를 거치지 않은 일반 Pod(GPU 8)를 만든다."
+    echo
+    echo "| trial | Kueue Job Running | Kueue Job Pending | 일반 Pod | 결과 |"
+    echo "|---|---|---|---|---|"
+    for t in $(seq 1 "$TRIALS"); do
+      clean; kubectl -n team-b delete pod rogue-1 --ignore-not-found --wait=true >/dev/null 2>&1
+      submit team-a big-1 8 8 normal 600 >/dev/null
+      rogue_pod rogue-1 >/dev/null
+      sleep 40
+      r=$(kubectl -n team-a get pods -l job-name=big-1 --field-selector=status.phase=Running -o name | wc -l)
+      p=$(kubectl -n team-a get pods -l job-name=big-1 --field-selector=status.phase=Pending -o name | wc -l)
+      rp=$(kubectl -n team-b get pod rogue-1 -o jsonpath='{.status.phase}' 2>/dev/null || echo "-")
+      res="경합 없음"; [[ $p -gt 0 && "$rp" == "Running" ]] && res="**일반 Pod가 자리를 차지해 gang이 깨짐**"
+      echo "| $t | $r | $p | $rp | $res |"
+    done
+    echo
+    snapshot "마지막 trial 상태"
+  } | tee "$OUT/s7-race-non-kueue-pod.md"
+  clean; kubectl -n team-b delete pod rogue-1 --ignore-not-found >/dev/null 2>&1
+}
+
+s7b() {  # ValidatingAdmissionPolicy로 차단
+  clean
+  kubectl apply -f manifests/kueue/04-deny-gpu-without-queue.yaml >/dev/null
+  trap 'kubectl delete -f manifests/kueue/04-deny-gpu-without-queue.yaml --ignore-not-found >/dev/null' RETURN
+  sleep 5
+  {
+    echo "## S7b. ValidatingAdmissionPolicy로 Kueue 밖 GPU Pod 차단"
+    echo
+    echo "manifests/kueue/04-deny-gpu-without-queue.yaml 적용 후 S7과 같은 순서로 실행한다."
+    echo
+    submit team-a big-1 8 8 normal 600
+    echo
+    echo "일반 Pod 생성 시도:"
+    echo '```'
+    rogue_pod rogue-1 || true
+    echo '```'
+    sleep 40
+    echo
+    echo "Kueue Job Pod의 label (Kueue가 admission 때 넣는 kueue.x-k8s.io/cluster-queue-name):"
+    echo '```'
+    kubectl -n team-a get pods -l job-name=big-1 -o custom-columns='POD:.metadata.name,PHASE:.status.phase,CQ_LABEL:.metadata.labels.kueue\.x-k8s\.io/cluster-queue-name' | head -4
+    echo '```'
+    snapshot "40s 후"
+  } | tee "$OUT/s7b-deny-non-kueue-gpu-pod.md"
+  clean
+  kubectl delete -f manifests/kueue/04-deny-gpu-without-queue.yaml --ignore-not-found >/dev/null
+}
+
+s8() {  # 실행 중 노드 장애
+  clean
+  {
+    echo "## S8. 실행 중 노드 장애 (drain), waitForPodsReady recoveryTimeout=1m"
+    echo
+    echo "Pod 8 x GPU 8 Job(backoffLimit 6)이 Running일 때 노드 1대를 drain한다. 대체 Pod는 놓을 자리가 없다."
+    echo
+    BACKOFF_LIMIT=6 submit team-a big-1 8 8 normal 900
+    sleep 40
+    snapshot "drain 전"
+    victim=$(kubectl -n team-a get pods -l job-name=big-1 -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null || true)
+    [[ -z "$victim" ]] && { echo "Pod가 없어 중단"; return 1; }
+    echo "drain: $victim ($(date -u +%T))"
+    kubectl drain "$victim" --ignore-daemonsets --delete-emptydir-data --force --grace-period=1 --pod-selector=job-name=big-1 >/dev/null 2>&1 || true
+    sleep 30
+    snapshot "drain 30s 후: Pod 1개가 Pending이어야 함"
+    sleep 60
+    snapshot "drain 90s 후: recoveryTimeout(1m)으로 Workload 전체가 evict되고, TAS가 노드 부족으로 재admission을 막아야 함"
+    kubectl get events -n team-a --field-selector involvedObject.kind=Workload --sort-by=.lastTimestamp -o custom-columns=REASON:.reason,MSG:.message | tail -6
+    kubectl uncordon "$victim" >/dev/null && echo "uncordon: $victim ($(date -u +%T))"
+    sleep 60
+    snapshot "uncordon 60s 후: 다시 admit되어 8개 Running이어야 함"
+  } | tee "$OUT/s8-node-failure.md"
+  clean
+}
+
+wl_prio() {
+  kubectl get workloads -n team-a -o json | jq -r '
+    ["WORKLOAD","PRIORITY_CLASS","PRIORITY"],
+    (.items[] | [.metadata.name, (.spec.priorityClassRef.name // .spec.priorityClassName // "-"), (.spec.priority // "-")]) | @tsv' | column -t
+}
+
+s9() {  # 실행 중 priority-class label 변경 (외부 controller가 우선순위를 바꾸는 경우)
+  clean
+  {
+    echo "## S9. Job의 kueue.x-k8s.io/priority-class label 변경"
+    echo
+    echo "B, C가 자기 쿼터를 채워 빌려 줄 GPU가 없게 한다. A가 normal 2개(각 16 GPU)로 쿼터 32를 채우고 normal 1개를 더 제출해 Pending으로 둔다."
+    echo "이후 Pending Job의 label만 high로 바꾼다. 외부 controller(데드라인, 사용량 기반)가 우선순위를 바꾸는 방식을 흉내 낸 것이다."
+    echo
+    submit team-b b-1 2 8 normal; submit team-c c-1 2 8 normal
+    submit team-a a-1 2 8 normal; submit team-a a-2 2 8 normal
+    sleep 30
+    submit team-a a-3 2 8 normal
+    sleep 30
+    snapshot "label 변경 전: a-3 Pending"
+    echo '```'; wl_prio; echo '```'
+    echo
+    echo "$(date -u +%T) kubectl label job a-3 kueue.x-k8s.io/priority-class=high --overwrite"
+    kubectl -n team-a label job a-3 kueue.x-k8s.io/priority-class=high --overwrite >/dev/null
+    sleep 60
+    snapshot "label 변경 60s 후: a-3이 a-1 또는 a-2를 선점해야 함"
+    echo '```'; wl_prio; echo '```'
+    echo
+    echo "반대 방향: Admitted Job a-3을 low로 내리고 normal Job a-4를 제출한다."
+    echo
+    kubectl -n team-a label job a-3 kueue.x-k8s.io/priority-class=low --overwrite >/dev/null
+    echo "$(date -u +%T) a-3 → low"
+    submit team-a a-4 2 8 normal
+    sleep 60
+    snapshot "a-3 low 변경 + a-4 제출 60s 후: a-4가 a-3을 선점해야 함"
+    echo '```'; wl_prio; echo '```'
+    kubectl get events -n team-a --field-selector involvedObject.kind=Workload --sort-by=.lastTimestamp -o custom-columns=REASON:.reason,MSG:.message | grep -i -E "preempt|priority" | tail -6
+  } | tee "$OUT/s9-priority-label-change.md"
+  clean
+}
+
 case "${1:-}" in
-  s1|s2|s3|s4|s5|s5c|s6|s6b) "$1" ;;
+  s1|s2|s3|s4|s5|s5c|s6|s6b|s7|s7b|s8|s9) "$1" ;;
   all) for s in s1 s2 s3 s4 s5 s5c s6 s6b; do "$s"; done; clean ;;
   clean) clean ;;
-  *) echo "usage: $0 <s1..s6|s5c|s6b|all|clean>"; exit 1 ;;
+  *) echo "usage: $0 <s1..s8|s5c|s6b|s7b|all|clean>"; exit 1 ;;
 esac

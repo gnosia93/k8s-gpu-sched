@@ -1,0 +1,36 @@
+# S7b: Kueue를 거치지 않은 GPU Pod 생성을 거부하는 ValidatingAdmissionPolicy (Kubernetes 1.30+ GA)
+# nvidia.com/gpu를 요청하는 Pod는 kueue.x-k8s.io/cluster-queue-name label이 있어야 한다(Kueue가 admission할 때 Pod template에 넣는 label).
+# 주의: Job의 kueue.x-k8s.io/queue-name label은 Pod로 복사되지 않는다(테스트 S7b 1차에서 Kueue Pod까지 거부됨). 사용자가 label을 위조하는 것은 막지 못한다.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: deny-gpu-pod-without-kueue
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE"]
+      resources: ["pods"]
+    namespaceSelector:
+      matchExpressions:
+      - key: kubernetes.io/metadata.name
+        operator: NotIn
+        values: [kube-system, kueue-system, gpu-operator, kai-scheduler, kai-resource-reservation, volcano-system, kwok-system]
+  validations:
+  - expression: >-
+      !object.spec.containers.exists(c,
+        has(c.resources) && (
+          (has(c.resources.requests) && 'nvidia.com/gpu' in c.resources.requests) ||
+          (has(c.resources.limits) && 'nvidia.com/gpu' in c.resources.limits)))
+      || (has(object.metadata.labels) && 'kueue.x-k8s.io/cluster-queue-name' in object.metadata.labels)
+    message: "nvidia.com/gpu를 요청하는 Pod는 Kueue LocalQueue를 거쳐 admission되어야 합니다."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: deny-gpu-pod-without-kueue
+spec:
+  policyName: deny-gpu-pod-without-kueue
+  validationActions: [Deny]

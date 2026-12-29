@@ -82,3 +82,22 @@ managedNodeGroups:
       - key: nvidia.com/gpu
         value: "true"
         effect: NoSchedule
+
+  # ap-northeast-2d에 p4d 용량이 없을 때(InsufficientInstanceCapacity) 쓰는 2b용 node group
+  # eksctl create nodegroup -f infra/cluster.yaml --include gpu-a100-b
+  - name: gpu-a100-b
+    instanceType: p4d.24xlarge
+    amiFamily: AmazonLinux2023
+    availabilityZones: ["ap-northeast-2b"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 1
+    privateNetworking: true
+    volumeSize: 200
+    labels:
+      role: gpu
+      gpu-type: a100
+    taints:
+      - key: nvidia.com/gpu
+        value: "true"
+        effect: NoSchedule

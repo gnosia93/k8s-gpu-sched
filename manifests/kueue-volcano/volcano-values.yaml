@@ -1,0 +1,18 @@
+# Kueue + Volcano 조합용 Volcano 설정
+# 쿼터/우선순위/선점은 Kueue가 담당하고, Volcano는 Pod 단위 gang bind만 한다.
+# preempt, reclaim action과 capacity/proportion 플러그인을 끈다.
+custom:
+  default_ns:
+    role: system
+  scheduler_config_override: |
+    actions: "enqueue, allocate, backfill"
+    tiers:
+    - plugins:
+      - name: priority
+      - name: gang
+        enablePreemptable: false
+      - name: conformance
+    - plugins:
+      - name: predicates
+      - name: nodeorder
+      - name: binpack

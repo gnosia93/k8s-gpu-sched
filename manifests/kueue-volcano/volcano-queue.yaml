@@ -1,0 +1,8 @@
+# Volcano Queue 하나, 제한 없음 (쿼터는 Kueue ClusterQueue가 관리)
+apiVersion: scheduling.volcano.sh/v1beta1
+kind: Queue
+metadata:
+  name: kueue-admitted
+spec:
+  reclaimable: false
+  weight: 1

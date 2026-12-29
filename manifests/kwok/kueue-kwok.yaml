@@ -1,0 +1,32 @@
+# Phase 4: KWOK 가짜 노드용 Kueue 구성
+# 노드: H100 x8 128대(1024 GPU, 4 block x 8 rack x 4 node), A100 x8 64대(512 GPU, 2 block x 8 rack x 4 node)
+# 팀 16개(kwok-team-00..15)의 ClusterQueue는 scripts/phase4-kwok.sh가 만든다(H100 64 + A100 32씩, cohort kwok-pool).
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: Topology
+metadata:
+  name: kwok-topology
+spec:
+  levels:
+  - nodeLabel: kwok.example.com/block
+  - nodeLabel: kwok.example.com/rack
+  - nodeLabel: kubernetes.io/hostname
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: kwok-h100
+spec:
+  nodeLabels: {type: kwok, gpu-type: kwok-h100}
+  nodeTaints: [{key: kwok.x-k8s.io/node, value: fake, effect: NoSchedule}]
+  tolerations: [{key: kwok.x-k8s.io/node, operator: Exists, effect: NoSchedule}]
+  topologyName: kwok-topology
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: kwok-a100
+spec:
+  nodeLabels: {type: kwok, gpu-type: kwok-a100}
+  nodeTaints: [{key: kwok.x-k8s.io/node, value: fake, effect: NoSchedule}]
+  tolerations: [{key: kwok.x-k8s.io/node, operator: Exists, effect: NoSchedule}]
+  topologyName: kwok-topology

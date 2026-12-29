@@ -28,6 +28,7 @@
 #   POD_ANNOTATIONS / POD_LABELS  추가할 Pod annotation/label (YAML 한 줄씩, 8칸 들여쓰기 없이 "key: value" 형태, 줄바꿈 구분)
 #   JOB_LABELS    추가할 Job label (같은 형태)
 #   JOB_ANNOTATIONS 추가할 Job annotation (같은 형태)
+#   NO_SVC        1이면 headless Service를 만들지 않음 (KWOK 대규모 테스트용)
 set -euo pipefail
 
 : "${NAME:?NAME is required}"
@@ -72,6 +73,7 @@ case "${NODE_ROLE}" in
   *) node_selector="role: ${NODE_ROLE}" ;;
 esac
 
+if [[ "${NO_SVC:-0}" != "1" ]]; then
 cat <<EOF
 apiVersion: v1
 kind: Service
@@ -86,6 +88,9 @@ spec:
   selector:
     job-name: ${NAME}
 ---
+EOF
+fi
+cat <<EOF
 apiVersion: batch/v1
 kind: Job
 metadata:
