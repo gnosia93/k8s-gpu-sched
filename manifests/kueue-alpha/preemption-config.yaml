@@ -1,0 +1,23 @@
+# Kueue v0.21 alpha: feature gate ConfigurablePreemptions 필요
+# ClusterQueue에 annotation kueue.x-k8s.io/preemption-config-name: min-exec-120s 로 연결한다.
+# alpha에서는 spec.preemption 후보 뒤에 이 규칙의 후보가 "추가"되므로,
+# 이 규칙만 쓰려면 ClusterQueue의 withinClusterQueue를 Never로 둔다.
+apiVersion: kueue.x-k8s.io/v1alpha1
+kind: PreemptionConfig
+metadata:
+  name: min-exec-120s
+  labels:
+    example.com/policy: min-exec
+spec:
+  rules:
+  - name: preempt-only-after-min-exec-time
+    activationPolicy:
+      trigger: InsufficientQuota
+    candidateSelectors:
+    - scope: WithinClusterQueue
+      priority:
+        mode: Base
+        comparison: LessThan
+      timeConstraints:
+        execution:
+          minSeconds: 120   # 실제로는 900~1800 같은 값. 테스트 시간을 줄이려고 120초

@@ -414,8 +414,94 @@ s9() {  # 실행 중 priority-class label 변경 (외부 controller가 우선순
   clean
 }
 
+kueue_gates() {  # kueue_gates on|off : alpha 선점 feature gate
+  if [[ $1 == on ]]; then
+    helm upgrade kueue oci://registry.k8s.io/kueue/charts/kueue --version 0.21.2 -n kueue-system --reuse-values --set enableAlphaAPIs=true \
+      --set 'controllerManager.featureGates[0].name=ConfigurablePreemptions' --set 'controllerManager.featureGates[0].enabled=true' \
+      --set 'controllerManager.featureGates[1].name=ConfigurablePreemptionLimits' --set 'controllerManager.featureGates[1].enabled=true' >/dev/null
+  else
+    helm upgrade kueue oci://registry.k8s.io/kueue/charts/kueue --version 0.21.2 -n kueue-system --reuse-values --set enableAlphaAPIs=false \
+      --set-json 'controllerManager.featureGates=[]' >/dev/null
+  fi
+  kubectl -n kueue-system rollout status deploy/kueue-controller-manager --timeout=180s >/dev/null
+  [[ $1 == on ]] && kubectl wait --for=condition=Established crd/preemptionconfigs.kueue.x-k8s.io crd/preemptionlimits.kueue.x-k8s.io --timeout=60s >/dev/null
+  sleep 20
+}
+
+s10_setup() {  # cq-team-a: classical 팀 내 선점을 끄고 PreemptionConfig만 사용
+  kubectl patch clusterqueue cq-team-a --type=merge -p '{"spec":{"preemption":{"withinClusterQueue":"Never"}}}' >/dev/null
+  kubectl apply -f manifests/kueue-alpha/preemption-config.yaml >/dev/null
+  kubectl annotate clusterqueue cq-team-a kueue.x-k8s.io/preemption-config-name=min-exec-120s --overwrite >/dev/null
+}
+
+s10_teardown() {
+  kubectl annotate clusterqueue cq-team-a kueue.x-k8s.io/preemption-config-name- >/dev/null 2>&1 || true
+  kubectl delete -f manifests/kueue-alpha/preemption-limit.yaml --ignore-not-found >/dev/null 2>&1 || true
+  kubectl delete -f manifests/kueue-alpha/preemption-config.yaml --ignore-not-found >/dev/null 2>&1 || true
+  kubectl apply -f manifests/kueue/02-team-a.yaml >/dev/null
+}
+
+wl_events() {
+  kubectl get events -n team-a --field-selector involvedObject.kind=Workload --sort-by=.lastTimestamp \
+    -o custom-columns=TIME:.lastTimestamp,REASON:.reason,OBJ:.involvedObject.name,MSG:.message | grep -E "Preempt|TIME" | cut -c1-260 | tail -${1:-8}
+}
+
+s10() {  # alpha PreemptionConfig(최소 실행 시간) + PreemptionLimit(선점 빈도)
+  clean
+  kueue_gates on
+  trap 'trap - RETURN; s10_teardown; kueue_gates off' RETURN
+  s10_setup
+  {
+    echo "## S10. alpha PreemptionConfig / PreemptionLimit (Kueue v0.21.2)"
+    echo
+    echo "feature gate \`ConfigurablePreemptions\`, \`ConfigurablePreemptionLimits\`를 켜고 cq-team-a에 [PreemptionConfig](../../manifests/kueue-alpha/preemption-config.yaml)를 연결한다."
+    echo "classical 팀 내 선점(\`withinClusterQueue\`)은 Never로 끄고, **실행 시간 120초 이상인 낮은 우선순위 Workload만** 선점 후보가 되게 한다."
+    echo
+    echo "### S10a. 최소 실행 시간 보장"
+    echo
+    echo "B, C가 자기 쿼터를 채운다. A가 low Job a-old를 먼저 실행하고 150초 뒤 low Job a-new를 실행해 쿼터 32를 채운다."
+    echo "high Job을 제출하면 classical 선점은 보통 **가장 최근에 시작한** a-new를 고르지만, 이 설정에서는 120초가 안 된 a-new는 보호되고 a-old가 선점되어야 한다."
+    echo
+    submit team-b b-1 2 8 normal; submit team-c c-1 2 8 normal
+    submit team-a a-old 2 8 low
+    sleep 150
+    submit team-a a-new 2 8 low
+    sleep 15
+    snapshot "high 제출 전 (a-old 약 165초, a-new 약 15초 실행)"
+    submit team-a a-high-1 2 8 high
+    sleep 40
+    snapshot "a-high-1 제출 40s 후: a-old가 선점되어야 함"
+    submit team-a a-high-2 2 8 high
+    sleep 30
+    snapshot "a-high-2 제출 30s 후: a-new는 아직 120초 미만이라 a-high-2는 Pending이어야 함"
+    sleep 90
+    snapshot "a-high-2 제출 120s 후: a-new가 120초를 넘겨 선점되어야 함"
+    echo '```'; wl_events 10; echo '```'
+  } | tee "$OUT/s10a-min-exec-time.md"
+  clean
+  kubectl apply -f manifests/kueue-alpha/preemption-limit.yaml >/dev/null
+  {
+    echo "## S10b. PreemptionLimit: 300초에 선점 1회"
+    echo
+    echo "S10a 설정에 [PreemptionLimit](../../manifests/kueue-alpha/preemption-limit.yaml)(Global, limit 1, windowSeconds 300)를 추가한다."
+    echo "A가 low 2개로 쿼터를 채우고 130초 기다린 뒤(둘 다 선점 후보) high 2개를 동시에 제출한다. 처음에는 1개만 선점되어야 한다."
+    echo
+    submit team-b b-1 2 8 normal; submit team-c c-1 2 8 normal
+    submit team-a a-low-1 2 8 low; submit team-a a-low-2 2 8 low
+    sleep 130
+    submit team-a a-high-1 2 8 high; submit team-a a-high-2 2 8 high
+    sleep 60
+    snapshot "high 2개 제출 60s 후: 선점 1회만"
+    kubectl get preemptionlimits.kueue.x-k8s.io one-per-5min -o jsonpath='{.status}' | jq -c . 2>/dev/null; echo
+    sleep 270
+    snapshot "high 2개 제출 330s 후: window가 지나 두 번째 선점"
+    echo '```'; wl_events 10; echo '```'
+  } | tee "$OUT/s10b-preemption-limit.md"
+  clean
+}
+
 case "${1:-}" in
-  s1|s2|s3|s4|s5|s5c|s6|s6b|s7|s7b|s8|s9) "$1" ;;
+  s1|s2|s3|s4|s5|s5c|s6|s6b|s7|s7b|s8|s9|s10) "$1" ;;
   all) for s in s1 s2 s3 s4 s5 s5c s6 s6b; do "$s"; done; clean ;;
   clean) clean ;;
   *) echo "usage: $0 <s1..s8|s5c|s6b|s7b|all|clean>"; exit 1 ;;

@@ -1,0 +1,11 @@
+# Kueue v0.21 alpha: feature gate ConfigurablePreemptionLimits(+ConfigurablePreemptions) 필요
+# PreemptionConfig로 생긴 선점만 제한한다(기존 classical/fair sharing 선점은 제한하지 않음).
+apiVersion: kueue.x-k8s.io/v1alpha1
+kind: PreemptionLimit
+metadata:
+  name: one-per-5min
+spec:
+  aggregation: Global
+  configSelector: {}
+  limit: 1
+  windowSeconds: 300
