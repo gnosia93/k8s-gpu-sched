@@ -132,14 +132,16 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 | 5 | 노드가 수백 대면 P2P(Peer-to-Peer) 배포(Dragonfly, Spegel) | 노드끼리 layer를 나눠 받아 registry 트래픽이 줄어듭니다 |
 | - | Kueue `waitForPodsReady.timeout`을 가장 느린 pull 시간보다 길게 | 이미지를 받는 중인 gang이 timeout으로 evict되지 않습니다 |
 
-**측정 결과 (I1):** 10.2GB 학습 이미지, 이미지가 없는 새 노드, m5.xlarge + gp3에서 잰 "가장 늦은 노드(= gang 시작 시간)"입니다.
+**측정 결과 (I1):** 10.2GB 학습 이미지를 이미지가 없는 새 노드(m5.xlarge + gp3)에서 동시에 받았습니다. p50은 Pod별 "Pod 생성 → 컨테이너 시작" 시간의 중간값이고, gang 시작 시간은 첫 Pod 생성부터 마지막 컨테이너 시작까지입니다.
 
-| 노드 수 | public ECR + NAT gateway | private ECR + VPC endpoint |
-|---|---|---|
-| 8 | 281s | 279s |
-| 32 | 498s | 282s |
-| 128 | **789s** | **279s** |
-| 미리 받아 둔 노드 | 1s | |
+| 노드 수 | public ECR + NAT gateway: p50 | gang 시작 시간 | private ECR + VPC endpoint: p50 | gang 시작 시간 |
+|---|---|---|---|---|
+| 8 | 279s | 281s | 276s | 279s |
+| 16 | 278s | 284s | 275s | 277s |
+| 32 | 294s | 498s | 275s | 282s |
+| 64 | 346s | 712s | 274s | 279s |
+| 128 | 456s | **789s** | 273s | **279s** |
+| 미리 받아 둔 노드 8대 | | **1s** | | |
 
 - NAT gateway 경로는 노드가 32대를 넘으면서 늘어졌고, 128대에서 13분이 걸렸습니다. VPC endpoint 경로는 128대까지 그대로였습니다.
 - 노드 하나의 상한은 약 275초(약 37MB/s)였습니다. 압축 해제와 디스크 쓰기에서 정해지는 값이라, 이보다 빠르게 하려면 SOCI·NVMe·미리 받기가 필요합니다.

@@ -188,9 +188,19 @@ S8과 같은 절차입니다. Pod 8 × GPU 8 Job(`backoffLimit: 6`)이 Running�
 | ID | 시나리오 | 결과 | 판정 |
 |---|---|---|---|
 | I1a | 노드 1대만 받기(8.5GB, AZ마다 1대) | 219~221초. 기존 노드 1대만 296초 | ✅ [로그](../results/i1-image-pull/i1-image-pull-cold.md) |
-| I1b | public ECR + NAT gateway, 노드 8/16/32/64/128대 | 가장 늦은 노드 281 / 284 / 498 / 712 / **789초** | ⚠️ 32대부터 늘어짐 [로그](../results/i1-image-pull/i1-image-pull-scale.md) |
-| I1b-vpce | private ECR + VPC endpoint, 노드 8/16/32/64/128대 | 가장 늦은 노드 279 / 277 / 282 / 279 / **279초** | ✅ 노드 수와 무관 [로그](../results/i1-image-pull/i1-image-pull-scale-vpce.md) |
+| I1b | public ECR + NAT gateway, 노드 8~128대 동시 | 아래 표 | ⚠️ 32대부터 늘어짐 [로그](../results/i1-image-pull/i1-image-pull-scale.md) |
+| I1b-vpce | private ECR + VPC endpoint, 노드 8~128대 동시 | 아래 표 | ✅ 노드 수와 무관 [로그](../results/i1-image-pull/i1-image-pull-scale-vpce.md) |
 | I1c | 이미 받아 둔 노드 8대에서 다시 시작 | 1초 이내 | ✅ [로그](../results/i1-image-pull/i1-image-pull-cold.md) |
+
+I1b: 최소·p50·p90은 Pod마다 잰 "Pod 생성 → 컨테이너 시작" 시간(초)입니다. **gang 시작**은 첫 Pod 생성부터 마지막 컨테이너 시작까지(초)입니다.
+
+| 노드 수 | NAT gateway: 최소 | p50 | p90 | **gang 시작** | VPC endpoint: 최소 | p50 | p90 | **gang 시작** |
+|---|---|---|---|---|---|---|---|---|
+| 8 | 272 | 279 | 279 | **281** | 274 | 276 | 278 | **279** |
+| 16 | 271 | 278 | 281 | **284** | 269 | 275 | 277 | **277** |
+| 32 | 264 | 294 | 360 | **498** | 252 | 275 | 278 | **282** |
+| 64 | 259 | 346 | 437 | **712** | 268 | 274 | 276 | **279** |
+| 128 | 292 | 456 | 625 | **789** | 261 | 273 | 276 | **279** |
 
 ### Phase 4. KWOK 대규모 (가짜 노드 192대, GPU 1,536장)
 

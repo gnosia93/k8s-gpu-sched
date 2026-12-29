@@ -15,9 +15,9 @@
   - **NAT gateway:** public ECR(`public.ecr.aws`) → 인터넷 → NAT gateway 1개(AZ 2a) → 노드
   - **VPC endpoint:** 같은 이미지를 private ECR에 복사 → `ecr.api`·`ecr.dkr` interface endpoint + S3 gateway endpoint → 노드. public ECR용 VPC endpoint는 없어서 private ECR로 옮겨야 합니다.
 
-"Pod 생성 → 컨테이너 시작" 시간입니다. 가장 늦은 노드가 gang 시작 시간입니다.
+p50·p90은 Pod별 "Pod 생성 → 컨테이너 시작" 시간이고, gang 시작 시간은 첫 Pod 생성부터 마지막 컨테이너 시작까지입니다.
 
-| 노드 수 | NAT gateway: p50 | p90 | **가장 늦은 노드** | VPC endpoint: p50 | p90 | **가장 늦은 노드** |
+| 노드 수 | NAT gateway: p50 | p90 | **gang 시작 시간** | VPC endpoint: p50 | p90 | **gang 시작 시간** |
 |---|---|---|---|---|---|---|
 | 8 | 279s | 279s | **281s** | 276s | 278s | **279s** |
 | 16 | 278s | 281s | **284s** | 275s | 277s | **277s** |
