@@ -1,0 +1,52 @@
+pod/soci-convert condition met
+time="2026-12-29T19:50:52Z" level=warning msg="DEPRECATION: The `bin_dir` property of `[plugins.\"io.containerd.cri.v1.runtime\".cni`] is deprecated since containerd v2.1 and will be removed in containerd v2.4. Use `bin_dirs` in the same section instead."
+pull 265s
+ztoc skipped - layer sha256:0d6448aff88945ea46a37cfe4330bdb0ada228268b80da6258a0fec63086f404 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 4623694 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:e25d8683065ff07c97ee5819c8b6911545f5cff3376ae204096501399c138562 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 1307061 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:7ff9f0999c9c089028da9fc11b328d89c1a5f37dcc6356b376fb26fe6a31c76a (application/vnd.docker.image.rootfs.diff.tar.gzip) size 1680 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:20a7e767de82881467dae739c344311be102dc92e6ebfdc994613e45b0bb6333 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 3938479 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:da7ec0b0536d6c4dd80d1c44b1ce9f571fb351dd01b16ad1ec11be932cb2cf51 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 111253 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:b71b637b97c5efb435b9965058ad414f07afa99d320cf05e89f10441ec1becf4 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 185 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:ee69733d5287130c9cf6433d20644231aa7cb9f218763980977babf53a0a2e61 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 3749 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:56dc8550293751a1604e97ac949cfae82ba20cb2a28e034737bafd7382559609 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 6886 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:d22d364e0b0b1f7be51fad09593ff27f65734e92a98fa7316666e6db39a8002f (application/vnd.docker.image.rootfs.diff.tar.gzip) size 1031 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:0fb2f3c62220122057b86adc064111883d9222103887a8bbbd885c3088cc6d7a (application/vnd.docker.image.rootfs.diff.tar.gzip) size 2735 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:8be4e00228cfb5cf14611abf0dd4445e9be3c713d2fe58f13c676f1467202feb (application/vnd.docker.image.rootfs.diff.tar.gzip) size 3881363 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:d36609afce93cc7223251f78f0c89ab6ec7e80737076c900012da6f7dcdc81e7 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 2212599 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:53ff360d30bdcd325a1edc9fa8d14bd3b5ec3155215e4bc5d78f358fbc09b01d (application/vnd.docker.image.rootfs.diff.tar.gzip) size 3988259 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:d442ae6c73a6b3fff8155a2e4563a4b9a566dca4e26b9f2cdc640210d6447046 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 1737 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:36e448b29a676685564a5449c676260d9995259b714827d6655a709a3d90287b (application/vnd.docker.image.rootfs.diff.tar.gzip) size 3902 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:21605040c5398cab463d438a5e910e85be5c8c7a5a323373c4c0fba4c7771765 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 3901 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:80238a829b57fbcdc7e952e19ad0df88f432a85d79b489e8389dcd4a906bd436 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 711 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:e0aaae8bf21e2acb77614fa7f1c2f5fabaff7406d7f1ca1c59d3e785be68929c (application/vnd.docker.image.rootfs.diff.tar.gzip) size 710 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:0c8a1e49b6bc395ad051a9680909e5a8a0de60e44c67e022d9dbc6cb8da78b8e (application/vnd.docker.image.rootfs.diff.tar.gzip) size 127 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:96f776d9e8b4c34cc65f8ab5f1ba634d7c096495d5b30ce1923f6ea282cfc593 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 3229 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:fc83f779f4a32dd58bff5a59eb9d5e35945909d09a23f64cac54f7c49e8d7b5a (application/vnd.docker.image.rootfs.diff.tar.gzip) size 10377 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:d14467648a9c9dee4a18dd6c0b1f96fd15c52b97ca41054e1a936fa458b8c4a6 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 6163 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:2c80e39ce49dbcf8eb92e08c4aeba81abdc1ea34d9b1298265d2d9607801b0c9 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 798 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:bc3785705dd0ab6c015135577199b44b1dac5187afeceb626e0fc2758a70983a (application/vnd.docker.image.rootfs.diff.tar.gzip) size 563 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:d9c4680f6e4588a5c47e3a7d9383c786bf930362a22f37bae67f2ce7c73f0f5b (application/vnd.docker.image.rootfs.diff.tar.gzip) size 679 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:99cff6b04567ee9486ece6638ba93a87d57d205d79c8ff9dca3ebb4aecbdc405 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 679 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:ec1c015452e4272a42007533455a899996eb8881d71369d7cf010e9bdcc89ee7 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 3899 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:b11f8195a9cf223a0f441b15d966f3d0fba8d6cd787f19e9100f27ce53184dc1 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 3899 is less than min-layer-size 10485760
+ztoc skipped - layer sha256:cfd752e59bf25368fad91b85b5cecea4e16768b1e89f599cd7d4aabd6d726402 (application/vnd.docker.image.rootfs.diff.tar.gzip) size 420135 is less than min-layer-size 10485760
+layer sha256:1b07b9206c295bc14a73f54e6cde55560a1a9151ef126e40b56bbad4878165df -> ztoc sha256:ec64ff5c4001f8dc6d99d8e17e5fc71239e9c3f9a07b21844aabce2ce4ec48b4
+layer sha256:2fc825deb05bb3501bd012a7338ac9ac78efe5d10414a86f3f0f3e9f32e0ae5d -> ztoc sha256:038004acae1a5cfb67a2058851f90764615c67c8e45ab5a503c31c9790fd318e
+layer sha256:7021d1b70935851c95c45ed18156980b5024eda29b99564429025ea04f5ec109 -> ztoc sha256:b1fc220acdc77eeb65d9a1c33f9b9461dabea002e0077c151e7bc357585487b2
+layer sha256:3fdc507f0d867509df584421046b671e24130118100b2642c9abcbd3083255b8 -> ztoc sha256:ad500685ccfdaf29a5790499979a4b77fc5f43dd52fa1d5134d8624c5a5bbf38
+layer sha256:0a7674e3e8fe69dcd7f1424fa29aa033b32c42269aab46cbe9818f8dd7154754 -> ztoc sha256:4b52093fb332b66094575b4d2013d644fb268e3f56b66cf7a37755164843fb1a
+layer sha256:8cd696779a330c25cc324c41d54d554d2475711e7b5cf1ade916c6b5325e1db0 -> ztoc sha256:bc930f0c892dedd7b22cf59baafa5479da960c7bc31f3df44df3afc2884e014e
+layer sha256:b2643b99400aa3cf61e2525b161161836f237ae547513157fbd8d3c91c8ff9bc -> ztoc sha256:07d94012ca55440ce4e2ddd1c3894e557e2d3fdfe003641c861a3fa0aa89f050
+layer sha256:e098af5d3351178586e5416252508bf5f0337fbdcfc53ed55d94078c9f4c28cc -> ztoc sha256:fa49416b6c89d9aa9037ece4348e770b6f72592f651d55ebf7c02d20b0db0528
+layer sha256:d144180ab487cea8110ce8a85361ac0c422f7f69f8dcc176de6d88bd388d8e90 -> ztoc sha256:9f5cad97a3469d77953d5f534eb2bb2eb7915c15e3541e2a83e3a4a8a564bc70
+layer sha256:de022aa858e88ca976c8a278baaa754691ad7bde531869c33dcef905e15b5b9f -> ztoc sha256:927d3aef8a9315013cbcec3a0233a24c78f71ebbdc68c633d7187268ac14c4e2
+layer sha256:b38b0b4e499260505ddccebdd7d186cbc0466e93f8b3407d3bea6d1cdf4f0bc2 -> ztoc sha256:0687bb0adab88f0a8f0c50e757cee2540270a29be2b4478e552f79aacfd7c68c
+layer sha256:4818efffa8f12fc12f1e91cedd064160906edeaa86285a1c680c0d5e0a80144d -> ztoc sha256:e8f5da2feea17c7a7924fbf6107d97c79db70763d927f50decdc6c794d94bf50
+layer sha256:048fa7902aa0a850974ff0a7e2006489106e5233ab306e81fb71e56e5fe51e3d -> ztoc sha256:5dafa60fe5be5f6b32f97f52060abaaeb2ec2f9d4ad92df8d34597e94f2b61d7
+layer sha256:9e69211fc20870c7882e376e507aa77a334c50ccb3423e3e01f2e23a4850f55f -> ztoc sha256:cea551f641e134dfd03e35e76786dc7121c63421854029759d6b8dae53bcd362
+convert 208s
+time="2026-12-29T19:58:45Z" level=warning msg="DEPRECATION: The `bin_dir` property of `[plugins.\"io.containerd.cri.v1.runtime\".cni`] is deprecated since containerd v2.1 and will be removed in containerd v2.4. Use `bin_dirs` in the same section instead."
+push 3s
+DIGEST                                                                     SIZE    IMAGE REF                                                                           PLATFORM       MEDIA TYPE                                    MANIFEST VERSION    CREATED    
+sha256:0987d8a303b72c0b042ecb309b758cc72eab2e351c4f235d93c8903411860f0c    5868    499514681453.dkr.ecr.ap-northeast-2.amazonaws.com/i2/pytorch-training:2.5.1-soci    linux/amd64    application/vnd.oci.image.manifest.v1+json    v2                  4s ago     
+time="2026-12-29T19:58:49Z" level=warning msg="DEPRECATION: The `bin_dir` property of `[plugins.\"io.containerd.cri.v1.runtime\".cni`] is deprecated since containerd v2.1 and will be removed in containerd v2.4. Use `bin_dirs` in the same section instead."

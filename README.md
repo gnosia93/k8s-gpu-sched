@@ -63,10 +63,17 @@
 - **Volcano 단독**은 팀 간 정책(공정 분배, 선점)과 노드 장애에서 상대적으로 불리했습니다. fragmentation은 기본 설정에서는 불리했지만, binpack에 GPU를 지정하면 해결됐습니다(F1).
 - **대규모(가짜 노드 192대, Job 2,000개)에서는 세 스케줄러 모두 10분 안에 96~99%를 처리했습니다(L5).** 처리량은 결정적인 차이가 아니었습니다. 다만 기본 설정 그대로는 안 됩니다. Kueue는 `waitForPodsReady.blockAdmission`을 꺼야 하고(켜면 54 / 2,000), KAI는 binder resource를 올려야 합니다(OOMKilled).
 - **마감 시각 기반 우선순위 올리기는 Kueue가 가장 쉽습니다.** label 하나를 바꾸는 operator로 됩니다(S11). Volcano도 PodGroup을 바꾸면 되지만, 선점이 Pod 단위라 gang이 반쯤 남습니다(V11). KAI는 아직 시작하지 않은 Job을 다시 만드는 방식으로만 됩니다(K11). 정렬 규칙 자체를 바꾸려면 Volcano·KAI·kube-scheduler는 plugin을 넣어 이미지를 다시 빌드해야 하고, Kueue는 plugin이 없어 API 수준 확장만 씁니다([custom-scheduling.md](docs/custom-scheduling.md)).
-- **학습 시작 시간은 스케줄러보다 이미지 경로가 더 크게 좌우했습니다.** 10GB 이미지를 노드 128대가 받을 때 public registry + NAT gateway는 13분, private ECR + VPC endpoint는 4.6분이었습니다(I1). 미리 받아 두면 1초입니다.
+- **학습 시작 시간은 스케줄러보다 이미지 경로가 더 크게 좌우했습니다.** 10GB 이미지를 노드 128대가 받을 때 public registry + NAT gateway는 13분, private ECR + VPC endpoint는 4.6분이었습니다(I1). 미리 받아 두면 1초입니다. 노드 하나의 pull 시간은 SOCI parallel pull과 gp3 1000 MiB/s를 함께 쓸 때 257초에서 62초로 줄었습니다(I2).
 
 > [!NOTE]
 > **테스트 환경은 2026-12-29 17:16 UTC에 모두 삭제했습니다.** EKS 클러스터 `k8s-gpu-sched`(node group 9개, KWOK 가짜 노드 포함), eksctl이 만든 VPC·NAT gateway·보안 그룹·IAM role, 추가로 만든 AZ 2c subnet, 이미지 pull 측정용 VPC endpoint와 private ECR repository `i1/pytorch-training`이 대상입니다. 다시 만들려면 `eksctl create cluster -f infra/cluster.yaml`부터 [docs/test-plan.md](docs/test-plan.md) 순서대로 진행합니다.
+>
+> **이미지 pull 방법별 측정(I2)용 환경도 2026-12-29에 모두 삭제했습니다.** 대상은 다음과 같습니다.
+> - 측정용 클러스터(`infra/cluster-pull.yaml`)와 node group, VPC endpoint
+> - EBS snapshot과 Fast Snapshot Restore, launch template
+> - FSx for Lustre와 보안 그룹, S3 bucket
+> - ECR repository `i2/*`와 `ecr-public/*`, pull through cache rule
+> - IAM role과 정책
 
 ### 남은 검증
 
@@ -125,14 +132,14 @@ S11에서는 마감 5분 전인 Job만 `normal`(500)에서 `high`(1000)로 올�
 
 gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 학습 시작 시간을 정합니다.** 노드 64대가 10GB 이미지를 동시에 받으면 640GB가 registry에서 한꺼번에 나갑니다. 그런데 비교한 스케줄러(Kueue, Volcano, KAI) 중 이미지 다운로드를 줄여 주는 것은 없습니다. kube-scheduler의 `ImageLocality`도 점수만 조금 더 줄 뿐이고, Kueue TAS가 노드를 고정하면 그마저 영향이 없습니다. 그래서 **registry, 노드, 이미지 쪽에서 풀어야 합니다.**
 
-| 순서 | 방법 | 효과 |
-|---|---|---|
-| 1 | 같은 리전 Amazon ECR(Elastic Container Registry) + VPC(Virtual Private Cloud) endpoint, 외부 이미지는 ECR pull through cache | NAT gateway 대역폭과 비용을 피합니다 |
-| 2 | 이미지를 작게, 모델 가중치와 데이터는 이미지 밖(S3, FSx for Lustre)으로 | 받는 양 자체가 줄어듭니다 |
-| 3 | SOCI(Seekable OCI) parallel pull mode + NVMe에 containerd 저장소 | 이미지 한 개를 병렬로 받고 풉니다. AWS 예시에서 10.7GB가 1분 53초 → 45초 |
-| 4 | 학습 이미지 미리 받기(EBS 스냅샷 data volume, DaemonSet pre-pull) | Job이 오기 전에 노드에 이미지가 있습니다 |
-| 5 | 노드가 수백 대면 P2P(Peer-to-Peer) 배포(Dragonfly, Spegel) | 노드끼리 layer를 나눠 받아 registry 트래픽이 줄어듭니다 |
-| - | Kueue `waitForPodsReady.timeout`을 가장 느린 pull 시간보다 길게 | 이미지를 받는 중인 gang이 timeout으로 evict되지 않습니다 |
+| 순서 | 방법 | 효과 | 측정 (I2, 새 노드 1대, 기준 257s) |
+|---|---|---|---|
+| 1 | 같은 리전 Amazon ECR(Elastic Container Registry) + VPC(Virtual Private Cloud) endpoint, 외부 이미지는 ECR pull through cache | NAT gateway 대역폭과 비용을 피합니다 | 노드 128대까지 시간이 늘지 않음(I1). pull through cache는 노드 하나의 시간을 바꾸지 않음(255s) |
+| 2 | 이미지를 작게, 모델 가중치와 데이터는 이미지 밖(S3, FSx for Lustre)으로 | 받는 양 자체가 줄어듭니다 | slim image 3.07GB: **67s**. weight 10 GiB: Mountpoint for Amazon S3 **9s**, FSx 63s → 18s |
+| 3 | SOCI(Seekable OCI) parallel pull mode + **빠른 디스크**(gp3 1000 MiB/s 또는 NVMe) | 이미지 한 개를 병렬로 받고 풉니다 | **함께 쓰면 62s(4.1배)**. SOCI만 277s, 디스크만 148s |
+| 4 | 학습 이미지 미리 받기(EBS 스냅샷 data volume, DaemonSet pre-pull) | Job이 오기 전에 노드에 이미지가 있습니다 | DaemonSet: 노드가 들어오고 270s 뒤부터 0~1s. EBS snapshot: 컨테이너 5s지만 첫 읽기가 느림(`import torch` 75s), Fast Snapshot Restore를 켜면 0s, 6.2s |
+| 5 | 노드가 수백 대면 P2P(Peer-to-Peer) 배포(Dragonfly, Spegel) | 노드끼리 layer를 나눠 받아 registry 트래픽이 줄어듭니다 | peer에서 받았지만 노드 하나의 시간은 줄지 않음(Spegel 254s, Dragonfly 428s) |
+| - | Kueue `waitForPodsReady.timeout`을 가장 느린 pull 시간보다 길게 | 이미지를 받는 중인 gang이 timeout으로 evict되지 않습니다 | |
 
 **측정 결과 (I1):** 10.2GB 학습 이미지를 이미지가 없는 새 노드(m5.xlarge + gp3)에서 동시에 받았습니다. p50은 Pod별 "Pod 생성 → 컨테이너 시작" 시간의 중간값이고, gang 시작 시간은 첫 Pod 생성부터 마지막 컨테이너 시작까지입니다.
 
@@ -149,7 +156,7 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 - 노드 하나의 상한은 약 275초(약 37MB/s)였습니다. 압축 해제와 디스크 쓰기에서 정해지는 값이라, 이보다 빠르게 하려면 SOCI·NVMe·미리 받기가 필요합니다.
 - Kueue `waitForPodsReady.timeout`(이 저장소 설정 2분)은 이 시간보다 길어야 합니다.
 
-자세한 내용, 각 방법의 주의점, 공식 문서 링크는 [docs/image-pull.md](docs/image-pull.md)에 있습니다. 표의 순서 1(VPC endpoint)과 4(미리 받기)는 직접 측정했고, 나머지는 공식 문서를 바탕으로 정리했습니다.
+**방법별 측정 (I2):** 위 방법을 하나씩 켜고 새 노드 1대(m6i.xlarge, P2P는 2대)에서 같은 이미지를 받았습니다. **노드 하나에서는 디스크(압축 해제와 쓰기)가 병목**이라, 디스크를 올리지 않으면 SOCI, pull through cache, P2P 모두 빨라지지 않았습니다. 결과 표, 해석, 방법마다의 설정과 명령어는 [docs/image-pull.md](docs/image-pull.md#방법별-측정-i2)에 있습니다.
 
 ## 6. 문서 구성
 

@@ -202,6 +202,30 @@ I1b: 최소·p50·p90은 Pod마다 잰 "Pod 생성 → 컨테이너 시작" 시�
 | 64 | 259 | 346 | 437 | **712** | 268 | 274 | 276 | **279** |
 | 128 | 292 | 456 | 625 | **789** | 261 | 273 | 276 | **279** |
 
+### 이미지 pull 개선 방법별 측정 (I2)
+
+[image-pull.md](image-pull.md#방법별-측정-i2)의 "해결 방법"을 하나씩 켜고 새 노드 1대(P2P는 2대)에서 같은 10.2GB 이미지를 받았습니다. 노드는 m6i.xlarge(AZ 2a), 경로는 private ECR + VPC endpoint입니다. 값은 "Pod 생성 → 컨테이너 시작"입니다.
+
+| ID | 방법 | 결과 | 판정 |
+|---|---|---|---|
+| I2-1, 2 | 기준: m5.xlarge / m6i.xlarge, gp3 기본값 | 270s / 257s | 기준 [로그](../results/i2-pull-methods/base.md) |
+| I2-3 | gp3 1000 MiB/s, 16000 IOPS | 148s | ✅ 1.7배 [로그](../results/i2-pull-methods/gp3hi.md) |
+| I2-4 | m6id.xlarge NVMe RAID0 | 195s | ✅ 1.3배 [로그](../results/i2-pull-methods/nvme.md) |
+| I2-5 | SOCI parallel pull + gp3 기본값 | 277s | ⚠️ 효과 없음(디스크 병목) [로그](../results/i2-pull-methods/soci.md) |
+| I2-6 | SOCI parallel pull + gp3 1000 MiB/s | **62s** | ✅ 4.1배 [로그](../results/i2-pull-methods/soci-hi.md) |
+| I2-7 | SOCI parallel pull + NVMe RAID0 | 201s | ✅ 1.3배 [로그](../results/i2-pull-methods/soci-nvme.md) |
+| I2-8, 9 | kubelet `serializeImagePulls` true / false, 큰 이미지 2개 | Pod 1개: 486s / 486s. Pod 2개: 260·488s / 421·550s | ⚠️ 한 Pod 안은 항상 차례로 [로그](../results/i2-pull-methods/serial.md), [로그](../results/i2-pull-methods/parallel.md) |
+| I2-10 | ECR pull through cache miss / hit | 255s / 264s | ⚠️ 시간은 그대로 [로그](../results/i2-pull-methods/ptc-miss.md) |
+| I2-11 | DaemonSet pre-pull | 노드 join 뒤 270s 동안 받고, 학습 Pod 0~1s | ✅ [로그](../results/i2-pull-methods/ds.md) |
+| I2-12 | Spegel 첫 노드 / 둘째 노드 | 260s / 254s(layer 46개 모두 peer에서) | ⚠️ 시간은 그대로 [로그](../results/i2-pull-methods/spegel.md) |
+| I2-13 | Dragonfly 첫 노드 / 둘째 노드 | 363s / 428s(10.4GB 모두 peer에서) | ⚠️ 느려짐 [로그](../results/i2-pull-methods/df.md) |
+| I2-14 | Bottlerocket(캐시 없음) | 230s | ✅ 1.1배 [로그](../results/i2-pull-methods/br.md) |
+| I2-14b | Bottlerocket + EBS snapshot data volume | 컨테이너 5s, 첫 `import torch` 75.3s(다 받은 노드 2.1s) | ✅ 시작은 즉시, 첫 읽기 느림 [로그](../results/i2-pull-methods/br.md) |
+| I2-14c | 14b + Fast Snapshot Restore | 컨테이너 0s, 첫 `import torch` 6.2s | ✅ [로그](../results/i2-pull-methods/br.md) |
+| I2-15 | SOCI lazy loading(index manifest v2) | 컨테이너 10s, 첫 `import torch` 17.1s | ✅ 시작은 빠름, 첫 읽기 느림 [로그](../results/i2-pull-methods/soci-lazy.md) |
+| I2-16 | slim image(3.07GB) | 67s | ✅ 3.8배 [로그](../results/i2-pull-methods/slim.md) |
+| I2-17 | weight 10 GiB: `aws s3 cp` / Mountpoint for Amazon S3 / FSx for Lustre 첫·다음 | 68s / **9s** / 63s·18s | ✅ [로그](../results/i2-pull-methods/weights.md) |
+
 ### Phase 4. KWOK 대규모 (가짜 노드 192대, GPU 1,536장)
 
 KWOK 가짜 노드 192대(노드당 GPU 8장, H100 flavor 128대 / A100 flavor 64대, block 4개 x rack 12개), 팀 16개. Workload 크기는 Pod 1/2/4/8개 x GPU 8장 = 50/25/15/10%, 우선순위 low 30 / normal 60 / high 10%, seed 42로 고정했습니다.

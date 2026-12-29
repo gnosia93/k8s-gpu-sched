@@ -1,0 +1,344 @@
+# I2: docs/image-pull.md "해결 방법"을 방법마다 노드 1대(P2P는 2대)로 잰다. 모든 노드는 AZ 2a, 이미지는 private ECR(VPC endpoint 경유)
+#
+# 생성(필요한 것만): eksctl create nodegroup -f infra/nodegroup-i2.yaml --include='i2-base,i2-gp3hi'
+# 삭제:             eksctl delete nodegroup -f infra/nodegroup-i2.yaml --include='i2-base' --approve --disable-eviction
+#
+# instance type 선택
+# - m5.xlarge의 EBS 대역폭은 기본 143.75 MB/s, 순간 최대 593.75 MB/s라서 gp3를 1000 MiB/s로 올려도 instance가 막는다
+# - 그래서 디스크 비교는 m6i.xlarge(EBS 기본 156.25 / 순간 최대 1,250 MB/s)와
+#   같은 세대의 m6id.xlarge(+ NVMe instance store 237GB)로 한다. 둘 다 vCPU 4, 16GiB
+# - SOCI parallel pull(FastImagePull)은 vCPU 4개 이상, 메모리 7GiB 이상인 노드에서만 켜진다(nodeadm이 작으면 무시)
+#
+# NodeConfig는 overrideBootstrapCommand에 YAML로 넣는다. eksctl이 application/node.eks.aws MIME part로 붙이고
+# nodeadm이 EKS 기본 NodeConfig와 합친다(EKS 최적화 AL2023 AMI 그대로, ami: 지정 없음)
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: k8s-gpu-sched
+  region: ap-northeast-2
+
+managedNodeGroups:
+  # 1. 기준: I1과 같은 m5.xlarge, gp3 기본값(3000 IOPS, 125 MiB/s)
+  - name: i2-m5
+    instanceType: m5.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-m5}
+    taints: [{key: role, value: i2-m5, effect: NoSchedule}]
+
+  # 2. 디스크 비교의 기준: m6i.xlarge, gp3 기본값
+  - name: i2-base
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-base}
+    taints: [{key: role, value: i2-base, effect: NoSchedule}]
+
+  # 3. 디스크: gp3 throughput 1000 MiB/s, 16000 IOPS
+  - name: i2-gp3hi
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    volumeIOPS: 16000
+    volumeThroughput: 1000
+    labels: {role: i2-gp3hi}
+    taints: [{key: role, value: i2-gp3hi, effect: NoSchedule}]
+
+  # 4. 디스크: NVMe instance store를 RAID0로 묶어 /var/lib/containerd, /var/lib/kubelet을 올린다
+  - name: i2-nvme
+    instanceType: m6id.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-nvme}
+    taints: [{key: role, value: i2-nvme, effect: NoSchedule}]
+    overrideBootstrapCommand: |
+      apiVersion: node.eks.aws/v1alpha1
+      kind: NodeConfig
+      spec:
+        instance:
+          localStorage:
+            strategy: RAID0
+
+  # 5. SOCI parallel pull + gp3 기본값
+  - name: i2-soci
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-soci}
+    taints: [{key: role, value: i2-soci, effect: NoSchedule}]
+    overrideBootstrapCommand: |
+      apiVersion: node.eks.aws/v1alpha1
+      kind: NodeConfig
+      spec:
+        featureGates:
+          FastImagePull: true
+
+  # 6. SOCI parallel pull + gp3 1000 MiB/s, 16000 IOPS (AWS 블로그 권장 조합)
+  - name: i2-soci-hi
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    volumeIOPS: 16000
+    volumeThroughput: 1000
+    labels: {role: i2-soci-hi}
+    taints: [{key: role, value: i2-soci-hi, effect: NoSchedule}]
+    overrideBootstrapCommand: |
+      apiVersion: node.eks.aws/v1alpha1
+      kind: NodeConfig
+      spec:
+        featureGates:
+          FastImagePull: true
+
+  # 7. SOCI parallel pull + NVMe RAID0
+  - name: i2-soci-nvme
+    instanceType: m6id.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-soci-nvme}
+    taints: [{key: role, value: i2-soci-nvme, effect: NoSchedule}]
+    overrideBootstrapCommand: |
+      apiVersion: node.eks.aws/v1alpha1
+      kind: NodeConfig
+      spec:
+        featureGates:
+          FastImagePull: true
+        instance:
+          localStorage:
+            strategy: RAID0
+
+  # 8. kubelet이 이미지를 한 번에 하나씩 받게 한다(serializeImagePulls: true). 큰 이미지 2개를 쓰는 Pod로 잰다
+  #    비교 대상은 9(EKS AL2023 기본값 serializeImagePulls: false, maxParallelImagePulls 미설정 = 제한 없음)
+  - name: i2-serial
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-serial}
+    taints: [{key: role, value: i2-serial, effect: NoSchedule}]
+    overrideBootstrapCommand: |
+      apiVersion: node.eks.aws/v1alpha1
+      kind: NodeConfig
+      spec:
+        kubelet:
+          config:
+            serializeImagePulls: true
+
+  # 9. kubelet 병렬 pull(EKS AL2023 기본값)
+  - name: i2-parallel
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-parallel}
+    taints: [{key: role, value: i2-parallel, effect: NoSchedule}]
+
+  # 10. ECR pull through cache. 노드가 처음 받을 때 ECR이 upstream(public.ecr.aws)에서 가져와 private repository를 만든다
+  #     eksctl 기본 노드 역할의 AmazonEC2ContainerRegistryPullOnly에는 ecr:BatchImportUpstreamImage는 있지만
+  #     ecr:CreateRepository가 없어서 inline policy로 더한다(ecr-public/* repository만)
+  #     miss: 캐시가 비어 있을 때 첫 pull / hit: miss 측정이 끝난 뒤 만든 새 노드에서 pull
+  - name: i2-ptc-miss
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-ptc-miss}
+    taints: [{key: role, value: i2-ptc-miss, effect: NoSchedule}]
+    iam:
+      attachPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: ["ecr:CreateRepository", "ecr:BatchImportUpstreamImage"]
+            Resource: "arn:aws:ecr:ap-northeast-2:499514681453:repository/ecr-public/*"
+  - name: i2-ptc-hit
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-ptc-hit}
+    taints: [{key: role, value: i2-ptc-hit, effect: NoSchedule}]
+    iam:
+      attachPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: ["ecr:CreateRepository", "ecr:BatchImportUpstreamImage"]
+            Resource: "arn:aws:ecr:ap-northeast-2:499514681453:repository/ecr-public/*"
+
+  # 11. DaemonSet pre-pull: manifests/i2/prepull-daemonset.yaml을 먼저 배포해 두고 노드를 만든다
+  - name: i2-ds
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-ds}
+    taints: [{key: role, value: i2-ds, effect: NoSchedule}]
+
+  # 12. P2P(Spegel): 노드 2대. a가 registry에서 받은 뒤 b가 a에게서 받는지 본다
+  #     Spegel은 containerd가 unpack한 layer를 지우지 않아야 하고(discard_unpacked_layers = false),
+  #     registry mirror 설정을 /etc/containerd/certs.d 한 곳에서 읽어야 한다(AL2023 기본값은 certs.d:docker/certs.d 두 곳)
+  - name: i2-spegel-a
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-spegel-a, p2p: spegel}
+    taints: [{key: role, value: i2-spegel-a, effect: NoSchedule}]
+    overrideBootstrapCommand: &p2pcfg |
+      apiVersion: node.eks.aws/v1alpha1
+      kind: NodeConfig
+      spec:
+        containerd:
+          config: |
+            [plugins.'io.containerd.cri.v1.images']
+            discard_unpacked_layers = false
+            [plugins.'io.containerd.cri.v1.images'.registry]
+            config_path = "/etc/containerd/certs.d"
+  - name: i2-spegel-b
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-spegel-b, p2p: spegel}
+    taints: [{key: role, value: i2-spegel-b, effect: NoSchedule}]
+    overrideBootstrapCommand: *p2pcfg
+
+  # 13. P2P(Dragonfly): 노드 2대. containerd 설정은 Spegel과 같다(dfinit이 /etc/containerd/certs.d에 hosts.toml을 쓴다)
+  - name: i2-df-a
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-df-a, p2p: dragonfly}
+    taints: [{key: role, value: i2-df-a, effect: NoSchedule}]
+    overrideBootstrapCommand: *p2pcfg
+  - name: i2-df-b
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-df-b, p2p: dragonfly}
+    taints: [{key: role, value: i2-df-b, effect: NoSchedule}]
+    overrideBootstrapCommand: *p2pcfg
+
+  # 14. Bottlerocket 기본(이미지 캐시 없음). 이 노드의 data volume(/dev/xvdb)에서 snapshot을 떠서 15에 쓴다
+  - name: i2-br
+    instanceType: m6i.xlarge
+    amiFamily: Bottlerocket
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-br}
+    taints: [{key: role, value: i2-br, effect: NoSchedule}]
+
+  # 16. slim image 비교용 (images/pytorch-slim)
+  - name: i2-slim
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-slim}
+    taints: [{key: role, value: i2-slim, effect: NoSchedule}]
+
+  # 15. SOCI lazy loading(SOCI index manifest v2가 있는 이미지만). nodeadm의 FastImagePull로 soci snapshotter를 붙인 뒤
+  #     parallel pull을 끄면 soci_v2(lazy loading)가 주 모드가 된다(soci 기본값 soci_v2.enable = true)
+  #     preBootstrapCommands는 nodeadm이 설정 파일을 쓴 뒤, containerd를 띄우기 전에 실행된다
+  - name: i2-soci-lazy
+    instanceType: m6i.xlarge
+    availabilityZones: ["ap-northeast-2a"]
+    desiredCapacity: 1
+    minSize: 0
+    maxSize: 2
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels: {role: i2-soci-lazy}
+    taints: [{key: role, value: i2-soci-lazy, effect: NoSchedule}]
+    preBootstrapCommands:
+      - "sed -i '/^\\[pull_modes.parallel_pull_unpack\\]/,/^\\[/ s/^enable = true/enable = false/' /etc/soci-snapshotter-grpc/config.toml"
+    overrideBootstrapCommand: |
+      apiVersion: node.eks.aws/v1alpha1
+      kind: NodeConfig
+      spec:
+        featureGates:
+          FastImagePull: true

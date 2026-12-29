@@ -1,0 +1,35 @@
+# I2-13: Dragonfly(P2P). client(dfdaemon)는 i2-df-a/b 노드(라벨 p2p=dragonfly)에만, 나머지는 system 노드에 1개씩 띄운다
+# 설치: helm install dragonfly dragonfly/dragonfly -n dragonfly-system --create-namespace --version 1.11.4 -f manifests/i2/dragonfly-values.yaml --wait
+# 이 클러스터에는 EBS CSI driver가 없어서 PVC를 쓰지 않는다(측정용. 실제 운영은 persistence를 켠다)
+manager:
+  replicas: 1
+scheduler:
+  replicas: 1
+seedClient:
+  replicas: 1
+  resources:                 # chart 기본 요청값(8 CPU, 16Gi)이 system 노드(m5.xlarge)에 안 들어가서 줄였다
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {cpu: "2", memory: 4Gi}
+  persistence:
+    enable: false
+client:
+  nodeSelector: {p2p: dragonfly}
+  tolerations: [{operator: Exists}]
+  dfinit:
+    enable: true
+    config:
+      containerRuntime:
+        containerd:
+          configPath: /etc/containerd/config.toml
+          proxyAllRegistries: true   # _default/hosts.toml: ECR를 포함한 모든 registry를 dfdaemon으로 보낸다
+          registries: []
+mysql:
+  enable: true
+  primary:
+    persistence:
+      enabled: false
+redis:
+  enable: true
+  persistence:
+    enabled: false
+    size: null       # chart 기본값 8Gi가 남아 있으면 persistence.enabled=false와 충돌한다

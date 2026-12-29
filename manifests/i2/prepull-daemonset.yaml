@@ -1,0 +1,29 @@
+# I2-11: DaemonSet pre-pull. 노드가 클러스터에 들어오면 init container가 큰 이미지를 받아 두고, 본 컨테이너(pause)만 남는다
+# 실제로 쓸 때는 nodeSelector를 GPU 노드 라벨로 바꾸고, 이미지 tag를 바꿀 때마다 DaemonSet도 같이 바꾼다
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: prepull-pytorch
+  namespace: kube-system
+spec:
+  selector:
+    matchLabels: {app: prepull-pytorch}
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 100%}   # 새 tag로 바꿀 때 모든 노드에서 동시에 받는다
+  template:
+    metadata:
+      labels: {app: prepull-pytorch}
+    spec:
+      nodeSelector: {role: i2-ds}
+      tolerations: [{operator: Exists}]
+      priorityClassName: system-node-critical
+      initContainers:
+        - name: pull
+          image: 499514681453.dkr.ecr.ap-northeast-2.amazonaws.com/i2/pytorch-training:2.5.1-gpu-py311-cu124-ubuntu22.04-ec2
+          command: ["true"]                 # 이미지를 받는 게 목적이라 바로 끝낸다
+          resources: {requests: {cpu: 10m, memory: 16Mi}}
+      containers:
+        - name: pause
+          image: registry.k8s.io/pause:3.10
+          resources: {requests: {cpu: 1m, memory: 8Mi}}

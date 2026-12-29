@@ -1,0 +1,6 @@
+# I2-12: Spegel(P2P registry mirror). i2-spegel-a/b 노드(라벨 p2p=spegel)에만 띄운다
+# 설치: helm upgrade --install spegel oci://ghcr.io/spegel-org/helm-charts/spegel -n spegel --create-namespace --version 0.8.3 -f manifests/i2/spegel-values.yaml
+nodeSelector: {p2p: spegel}
+tolerations: [{operator: Exists}]
+spegel:
+  containerdRegistryConfigPath: /etc/containerd/certs.d   # 노드 NodeConfig에서 config_path를 여기 하나로 맞췄다

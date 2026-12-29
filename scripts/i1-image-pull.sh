@@ -12,11 +12,12 @@
 #
 # 사용법: scripts/i1-image-pull.sh [all|cold|scale|purge|clean|single <node>]
 #   scale: ROLE=pull-test WAIT_LOOPS=360 STEPS="16 32 64 128 256" (infra/nodegroup-pull-test.yaml 필요)
+#   measure: ROLE=i2-base IMAGE=<이미지> LABEL="제목" ./scripts/i1-image-pull.sh measure (I2: 방법별 node group 1대씩, infra/nodegroup-i2.yaml)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=results/i1-image-pull
 mkdir -p "$OUT"
-NS=i1-pull
+NS=${NS:-i1-pull}
 IMAGE=${IMAGE:-public.ecr.aws/deep-learning-containers/pytorch-training:2.10.0-gpu-py313-cu130-ubuntu22.04-ec2}
 ROLE=${ROLE:-fake-gpu}
 WAIT_LOOPS=${WAIT_LOOPS:-180}   # run_set 대기 5초 x N
@@ -74,13 +75,44 @@ spec:
     command: ["sleep","1800"]
     resources: {requests: {cpu: 100m, memory: 128Mi}}
 YAML
+    if [[ -n "${IMAGE2:-}" && -n "${SPLIT:-}" ]]; then cat >> "$y" <<YAML
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: $tag-2-$(echo "$n" | cut -d. -f1), namespace: $NS, labels: {app: i1, set: $tag}}
+spec:
+  nodeName: $n
+  restartPolicy: Never
+  tolerations: $tol
+  containers:
+  - name: c
+    image: $IMAGE2
+    imagePullPolicy: IfNotPresent
+    command: ["sleep","1800"]
+    resources: {requests: {cpu: 100m, memory: 128Mi}}
+YAML
+    elif [[ -n "${IMAGE2:-}" ]]; then cat >> "$y" <<YAML
+  - name: c2
+    image: $IMAGE2
+    imagePullPolicy: IfNotPresent
+    command: ["sleep","1800"]
+    resources: {requests: {cpu: 100m, memory: 128Mi}}
+YAML
+    fi
   done
   kubectl apply -f "$y" >/dev/null
+  local want=$#; [[ -n "${SPLIT:-}" ]] && want=$(( $# * 2 ))   # SPLIT: 노드마다 Pod 2개(IMAGE, IMAGE2)
   for i in $(seq 1 "$WAIT_LOOPS"); do
     local r; r=$(kubectl -n "$NS" get pods -l set="$tag" --no-headers 2>/dev/null | grep -c Running || true)
-    [[ "$r" -ge $# ]] && break; sleep 5
+    [[ "$r" -ge "$want" ]] && break; sleep 5
   done
   local t1; t1=$(date +%s)
+  if [[ -n "${EXEC:-}" ]]; then  # EXEC: 컨테이너가 뜬 뒤 실행할 명령(lazy loading이면 여기서 실제로 파일을 읽는다)
+    for p in $(kubectl -n "$NS" get pods -l set="$tag" -o name); do
+      local e0; e0=$(date +%s.%N); kubectl -n "$NS" exec "$p" -c c -- sh -c "$EXEC" >/dev/null 2>&1 || echo "  (EXEC 실패: $p)"
+      echo "- $p 컨테이너 시작 후 \`$EXEC\` 실행: **$(awk -v a="$e0" -v b="$(date +%s.%N)" 'BEGIN{printf "%.1f", b-a}')s**"
+    done
+  fi
   kubectl -n "$NS" get pods -l set="$tag" -o json > ".tmp/i1-$tag-pods.json"
   kubectl -n "$NS" get events -o json > ".tmp/i1-$tag-events.json"
   kubectl get nodes -o json > ".tmp/i1-$tag-nodes.json"
@@ -102,13 +134,16 @@ for p in pods:
     msgs = [e["message"] for e in ev if e["involvedObject"].get("name") == name and e["reason"] == "Pulled"]
     pull = "-"
     if msgs:
-        m = re.search(r" in ([0-9hms.]+) \(([0-9hms.]+) including waiting\)", msgs[-1])
-        if m: pull = f"{dur(m.group(1)):.0f}s"
+        ms = [re.search(r" in ([0-9hms.]+) \(([0-9hms.]+) including waiting\)", x) for x in msgs]
+        ms = [m for m in ms if m]
+        m = ms[-1] if ms else None
+        if m: pull = " + ".join(f"{dur(x.group(1)):.0f}s (대기 포함 {dur(x.group(2)):.0f}s)" for x in ms)
         elif "already present" in msgs[-1]: pull = "0s (already present)"
     started = None
-    for c in p.get("status", {}).get("containerStatuses", []):
-        st = c.get("state", {}).get("running", {}).get("startedAt")
-        if st: started = P(st) - P(p["metadata"]["creationTimestamp"]); starts.append(P(st))
+    cs = p.get("status", {}).get("containerStatuses", [])
+    sts = [c.get("state", {}).get("running", {}).get("startedAt") for c in cs]
+    if cs and all(sts):  # 컨테이너가 여럿이면(IMAGE2) 마지막 컨테이너가 시작한 시각
+        last = max(P(st) for st in sts); started = last - P(p["metadata"]["creationTimestamp"]); starts.append(last)
     lb = nodes.get(nn, {})
     rows.append((name, nn.split(".")[0], lb.get("node.kubernetes.io/instance-type", "?"), lb.get("topology.kubernetes.io/zone", "?")[-2:], pull, f"{started:.0f}s" if started is not None else "not running"))
 def stat(v):
@@ -244,8 +279,22 @@ scale() {  # 16/32/64/128/256대: 단계마다 새 노드(이미지 없음)에�
   done
 }
 
+measure() {  # measure: ROLE의 노드 전부에서 IMAGE를 한 번 받는다. LABEL로 제목, OUTF로 결과 파일(덧붙임)
+  local f=${OUTF:-$OUT/i2-pull-methods.md} label=${LABEL:-measure}
+  mapfile -t NODES < <(kubectl get nodes -l role=$ROLE --no-headers | awk '$2=="Ready"{print $1}' | sort)
+  [[ ${#NODES[@]} -gt 0 ]] || { echo "role=$ROLE Ready 노드 없음"; return 1; }
+  local tag=$ROLE   # Pod 이름 접두어. 노드별 node group을 동시에 재도 겹치지 않게 NS도 ROLE마다 따로 쓴다
+  { echo; echo "### $label ($(date -u +%H:%M) UTC)"; echo
+    echo "- 이미지: \`$IMAGE\`${IMAGE2:+ + \`$IMAGE2\`}"
+    echo "- 노드: $(for n in "${NODES[@]}"; do kubectl get node "$n" -o jsonpath='{.metadata.labels.node\.kubernetes\.io/instance-type} {.metadata.labels.topology\.kubernetes\.io/zone}'; echo -n ' '; done)"
+    echo
+    run_set "$tag" "${NODES[@]}"; } | tee -a "$f"
+  clean
+}
+
 case "${1:-all}" in
   all|purge|clean|cold|scale) "${1:-all}" ;;
+  measure) NS=i2-$ROLE; measure ;;
   single) single "$2" ;;
   *) echo "usage: $0 [all|purge|clean]"; exit 1 ;;
 esac
