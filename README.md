@@ -149,9 +149,32 @@ Pod 수가 많을수록 Job controller가 Pod를 묶음 단위로 만들면서 �
 - **deadlock을 막는 방식은 "Job 단위 admission"입니다.** Job 전체 쿼터가 확보될 때만 Pod를 만들기 때문에 Phase 0의 deadlock과 partial이 생기지 않았습니다.
 - 쿼터는 숫자일 뿐이라 **실제 노드 상태**(cordon, 장애)와 어긋날 수 있습니다. 이때 TAS를 켠 flavor는 admission 단계에서 막아 주고, TAS가 없으면 `waitForPodsReady` timeout 동안 GPU가 놉니다. **GPU flavor에는 TAS를 켜 두는 것을 권장합니다.**
 
-### Phase 2~4
+### Phase 2-1. Volcano v1.16.1
 
-진행 중입니다. Volcano, KAI Scheduler 비교, 실제 GPU(L4, A100 MIG), KWOK 대규모 테스트 결과를 이어서 채웁니다.
+Queue 구성: team-a `deserved` 32 / team-b 16 / team-c 16, `capability` 64, `reclaimable: true`. 스케줄러 설정은 `enqueue, allocate, preempt, reclaim, backfill` action과 `priority, gang, drf, predicates, capacity, nodeorder, binpack` 플러그인입니다. Job은 Kueue 테스트와 같은 batch/v1 Job에 PodGroup(`minMember` = Pod 수)을 연결했습니다. 매니페스트: [manifests/volcano/](manifests/volcano/)
+
+| ID | 시나리오 (Kueue 대응) | 실제 결과 | 판정 |
+|---|---|---|---|
+| V0 | Phase 0 deadlock 조건 (S5a) | 3번 모두 한 Job은 Pod 10개 전부 Running, 다른 Job은 0개(`NotEnoughResources`). **GPU를 붙잡고 노는 Pod 없음** | ✅ [로그](results/phase2-volcano/v0-gang-deadlock.md) |
+| V2 | 같은 큐 우선순위 선점 (S2) | `backoffLimit: 0`: low Job 2개(32장)가 깨지고 둘 다 Failed, 16장이 놂. **`backoffLimit: 6`: low 1개(16장)만 선점되고 Pod가 다시 만들어져 대기, team-a 32/32 사용** | ⚠️ [1차](results/phase2-volcano/v2-priority-preemption.md) / ✅ [재실행](results/phase2-volcano-backoff6/v2-priority-preemption.md) |
+| V3 | 빌려 쓰기와 회수 (S3) | `backoffLimit: 6`: B 제출 후 A가 64 → 48로 **필요한 16장만** 회수. evict를 Pod 단위로 해서 A의 Job 2개에서 Pod 1개씩 빠진 뒤 하나는 다시 모여 실행 | ✅ [로그](results/phase2-volcano-backoff6/v3-borrow-reclaim.md) |
+| V4 | 공정 분배 (S4) | 최종 A 32 / B 32. C의 빈 16장이 **전부 나중에 온 B로** 감(Kueue는 8/8). 전환 중에 GPU가 놂(30초 후 24장, 120초 후 16장) | ⚠️ [로그](results/phase2-volcano-backoff6/v4-fair-sharing.md) |
+| V5 | 노드 부족: cordon 후 64장 Job (S5b/S5c) | 8개를 다 놓을 수 없으니 **하나도 bind하지 않음**(Pending 8). uncordon 30초 후 8개 한꺼번에 Running | ✅ [로그](results/phase2-volcano/v5-gang-node-shortage.md) |
+
+**Volcano 정리**
+- **Pod 단위 gang**이라 실제 노드 상태를 보고 배치합니다. 노드가 부족해도 일부만 뜨는 일이 없습니다(V5). Kueue는 TAS를 켜야 같은 효과가 납니다.
+- 선점과 회수는 **Pod를 evict**하는 방식입니다. batch/v1 Job을 `backoffLimit: 0`으로 쓰면 선점된 Job이 바로 **Failed**가 되고, 상태가 꼬여 과잉 선점까지 일어났습니다.
+
+> [!WARNING]
+> Volcano에서 batch/v1 Job을 쓸 때는 `backoffLimit`을 넉넉히 두거나, `policies: [{event: PodEvicted, action: RestartJob}]`이 있는 **Volcano Job(vcjob)** 을 써야 선점된 작업이 다시 실행됩니다. Kueue는 선점할 때 Job을 **suspend**하고 큐로 돌려보내므로 이 문제가 없습니다.
+
+### Phase 2-2. KAI Scheduler v0.22.0
+
+진행 중입니다.
+
+### Phase 3~4
+
+실제 GPU(L4, A100 MIG)와 KWOK 대규모 테스트 결과를 이어서 채웁니다.
 
 ---
 
