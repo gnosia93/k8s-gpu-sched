@@ -8,7 +8,7 @@ GPU(Graphics Processing Unit) 클러스터에서는 스케줄링과 별도로 GP
 
 | 방법 | 내용 | 출처 |
 |---|---|---|
-| NVIDIA DCGM(NVIDIA Data Center GPU Manager) Exporter | GPU 사용률, 메모리, 온도 등을 Prometheus 메트릭으로 노출. GPU Operator에 포함 | https://github.com/NVIDIA/dcgm-exporter |
+| NVIDIA DCGM(NVIDIA Data Center GPU Manager) Exporter | GPU 사용률, 메모리, 온도 등을 Prometheus 메트릭으로 노출. [GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/index.html)에 포함 | https://github.com/NVIDIA/dcgm-exporter |
 | Parca Agent | eBPF(extended Berkeley Packet Filter) 기반 연속 프로파일러. CPU(Central Processing Unit)뿐 아니라 GPU 프로파일(커널 실행 시간, CUDA(Compute Unified Device Architecture) blocking 시간)도 지원 | https://github.com/parca-dev/parca-agent |
 | AKS(Azure Kubernetes Service) GPU profiling (Preview) | Inspektor Gadget(eBPF) + NVML(NVIDIA Management Library) + Pyroscope로 CUDA 메모리 할당 추적 | https://learn.microsoft.com/en-us/azure/aks/gpu-profiling |
 

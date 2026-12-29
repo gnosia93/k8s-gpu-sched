@@ -13,7 +13,7 @@
 - **출처**: https://www.thelec.net/news/articleView.html?idxno=6494
 
 > [!TIP]
-> **"고정 할당 → 수요 기반 동적 할당"의 뜻**: 고정 할당은 GPU 서버를 팀에 통째로 묶어 두는 방식이라, 그 팀이 쓰지 않는 동안 GPU가 놀게 됩니다. 동적 할당은 GPU를 하나의 풀로 모아 작업이 들어올 때마다 나눠 주는 방식입니다. 기사에는 구현 방법이 나오지 않지만, Kubernetes에서는 Kueue의 ClusterQueue 쿼터(팀별 보장량), Cohort borrowing(남는 GPU 빌려 쓰기), reclaim(돌려받기), Fair Sharing으로 같은 구조를 만들 수 있습니다. 이 저장소의 S1, S3, S4 테스트가 이 구조를 검증합니다.
+> **"고정 할당 → 수요 기반 동적 할당"의 뜻**: 고정 할당은 GPU 서버를 팀에 통째로 묶어 두는 방식이라, 그 팀이 쓰지 않는 동안 GPU가 놀게 됩니다. 동적 할당은 GPU를 하나의 풀로 모아 작업이 들어올 때마다 나눠 주는 방식입니다. 기사에는 구현 방법이 나오지 않지만, Kubernetes에서는 [Kueue](https://kueue.sigs.k8s.io/docs/overview/)의 [ClusterQueue](https://kueue.sigs.k8s.io/docs/concepts/cluster_queue/) 쿼터(팀별 보장량), [Cohort](https://kueue.sigs.k8s.io/docs/concepts/cohort/) borrowing(남는 GPU 빌려 쓰기), reclaim(돌려받기), [Fair Sharing](https://kueue.sigs.k8s.io/docs/concepts/fair_sharing/)으로 같은 구조를 만들 수 있습니다. 이 저장소의 S1, S3, S4 테스트가 이 구조를 검증합니다.
 
 > [!NOTE]
 > **EKS Hybrid Nodes**: 온프레미스나 다른 환경의 서버를 Amazon EKS 클러스터의 노드로 등록하는 기능입니다. control plane은 AWS가 관리하고 노드는 고객 데이터센터에 둡니다.
@@ -29,13 +29,13 @@
 
 | 회사 | 용도 | 규모 | 도입 이유 / 비고 | 출처 |
 |---|---|---|---|---|
-| AI21 Labs | LLM(Large Language Model) 학습(단일·멀티노드), RL(Reinforcement Learning)용 추론, 디버그 Pod | GKE(Google Kubernetes Engine) 클러스터 1개에 약 **10,000 GPU**를 여러 팀이 공유. 우선순위 워크로드 시작 시간 83% 단축, 단편화 15% → 8% | GPU를 슬랙으로 수동 협상하던 문제. YuniKorn, Volcano와 비교한 뒤 "단순성과 통합"으로 Kueue 선택. TAS(Topology-Aware Scheduling), Admission Fair Sharing 사용 | [블로그](https://www.ai21.com/blog/how-ai21-manages-its-gpu-fleet-with-kueue/) (2026-10) |
+| AI21 Labs | LLM(Large Language Model) 학습(단일·멀티노드), RL(Reinforcement Learning)용 추론, 디버그 Pod | GKE(Google Kubernetes Engine) 클러스터 1개에 약 **10,000 GPU**를 여러 팀이 공유. 우선순위 워크로드 시작 시간 83% 단축, 단편화 15% → 8% | GPU를 슬랙으로 수동 협상하던 문제. YuniKorn, [Volcano](https://volcano.sh/en/docs/)와 비교한 뒤 "단순성과 통합"으로 Kueue 선택. [TAS(Topology-Aware Scheduling)](https://kueue.sigs.k8s.io/docs/concepts/topology_aware_scheduling/), Admission Fair Sharing 사용 | [블로그](https://www.ai21.com/blog/how-ai21-manages-its-gpu-fleet-with-kueue/) (2026-10) |
 | Netflix | 사내 배치·ML(Machine Learning) 컴퓨트 플랫폼(자체 배치 시스템 대체) | 프로덕션에서 **수백만 개 배치 워크로드**. 마이그레이션 4주 | kube-scheduler를 대체하지 않아 기존 스케줄링 프로파일과 호환됨. Ray 지원 | [InfoQ](https://www.infoq.com/news/2026/08/netflix-kueue-kubernetes-batch/) (2026-08) |
 | China Merchants Bank | LLM 학습, LoRA 멀티테넌트 파인튜닝, 추론 | 이기종 가속기 **약 10,000장**. 평균 사용률 35% → 60% 이상(스택 전체 효과) | 일부 Pod만 떠서 자원을 잡고 대기하는 문제를 막으려고 도입. HAMi, Ray, vLLM 함께 사용 | [CNCF(Cloud Native Computing Foundation) case study](https://www.cncf.io/case-studies/china-merchants-bank-2/) |
 | Wayve | 자율주행 데이터 처리, 추론(평가, 합성 데이터) | 클러스터당 **1,000+ GPU 노드**, 피크 약 10만 동시 워크로드. 사용률 85% → 97% | 대기 Pod 수만 개로 스케줄러 부하가 크고 소규모 팀이 기아 상태였음 | [KubeCon EU(Europe) 2026](https://youtu.be/QblJjpN15R8) (수치는 [2차 요약](https://www.zenml.io/llmops-database/fair-gpu-scheduling-for-autonomous-driving-ai-inference)) |
 | Runway | 영상 생성 모델 사전학습, 실시간 추론, 실험 | 사용률 20%p 이상 상승(규모 미공개) | 팀별 보장과 높은 사용률을 동시에 원함. Volcano보다 별도 스케줄러가 필요 없는 점을 선호. Ray 함께 사용 | [블로그](https://runway.com/news/engineering/no-idle-gpus-managing-research-compute-at-runway) (2026-04) |
 | Apple | 멀티테넌트 배치·AI/ML 플랫폼 | 미공개 | Fair Sharing, 팀 계층, 선점으로 보장 쿼터 회수 | [KubeCon NA(North America) 2024](https://colocatedeventsna2024.sched.com/event/1izqO/) |
-| CERN | 고에너지물리 배치의 멀티클러스터 분배(MultiKueue) | 미공개 | 온프레미스·클라우드에 걸쳐 GPU 분배 | [KubeCon NA 2024 키노트](https://kccncna2024.sched.com/event/1iCOV/) |
+| CERN | 고에너지물리 배치의 멀티클러스터 분배([MultiKueue](https://kueue.sigs.k8s.io/docs/concepts/multikueue/)) | 미공개 | 온프레미스·클라우드에 걸쳐 GPU 분배 | [KubeCon NA 2024 키노트](https://kccncna2024.sched.com/event/1iCOV/) |
 | Roblox | 멀티클러스터·멀티리전 GPU 풀에서 학습(RayJob) | 미공개 | MultiKueue, DRA(Dynamic Resource Allocation) 사용 | [KubeCon NA 2026 리캡](https://speakerdeck.com/everpeace/kubernetes-meetup-tokyo-75-kubecon-na-2026-recap) |
 | Meta, Cohere, Ant Group, Shopee, Canva, CyberAgent, LY Corporation, Preferred Networks, Etsy, IBM Research 등 | 학습·추론, TAS, 멀티클러스터 | ADOPTERS 등재(규모 미공개) | | [adopters](https://kueue.sigs.k8s.io/community/adopters/) |
 
@@ -87,7 +87,7 @@ Pinterest(Spark 배치, YARN 대체 — [InfoQ](https://www.infoq.com/news/2026/
 |---|---|---|---|
 | Kueue | 클라우드 기반 AI 기업, 대형 인터넷·금융 (Netflix, AI21, Wayve, CMB(China Merchants Bank)) | GPU 약 1만 장(AI21, CMB), GKE 13만 노드 실험 | **가장 높음**. GKE, SageMaker HyperPod, OpenShift AI, CoreWeave에 내장 |
 | Volcano | 중국 인터넷·AI 기업 중심 (Huawei, Tencent, Baidu, iFLYTEK) + ING, Zoom | 노드 약 200대, 하루 Pod 30만 개(Ruitian) | 높음. Spark, Huawei CCE에 내장. 정량 규모가 공개된 사례는 적고 오래된 것이 많음 |
-| KAI Scheduler | GPU 클라우드·플랫폼 공급자 (Nebius, Lightning AI) | 오픈소스 사례 규모 미공개. 상용 Run:ai로는 EPFL 700+ GPU | 오픈소스로는 초기. 엔진 자체는 상용 Run:ai에서 검증됨 |
+| [KAI Scheduler](https://github.com/kai-scheduler/KAI-Scheduler) | GPU 클라우드·플랫폼 공급자 (Nebius, Lightning AI) | 오픈소스 사례 규모 미공개. 상용 Run:ai로는 EPFL 700+ GPU | 오픈소스로는 초기. 엔진 자체는 상용 Run:ai에서 검증됨 |
 | Coscheduling | Kubeflow, OpenShift를 통한 간접 사용 | 공개 사례 없음 | 낮음. Kubernetes 네이티브 gang으로 대체되는 중 |
 
 > [!WARNING]

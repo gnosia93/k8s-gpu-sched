@@ -5,7 +5,7 @@
 ## 1. 스케줄링: Gang scheduling, Queue, 정책 기반 우선순위
 
 ### 요약
-Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang scheduling의 기본 기능은 확보할 수 있습니다.** 다만 고객 고유의 정책(예: 사용량 기반 동적 우선순위, 데드라인/SLA 기반 정렬)은 기본 기능으로 표현되지 않아 확장이나 커스텀 개발이 필요할 수 있습니다. 정책별 지원 여부는 [docs/policy-support.md](policy-support.md)에 정리합니다(작성 중).
+[Kueue](https://kueue.sigs.k8s.io/docs/overview/), [Volcano](https://volcano.sh/en/docs/), [KAI Scheduler](https://github.com/kai-scheduler/KAI-Scheduler) 같은 오픈소스로 **큐, 우선순위, gang scheduling의 기본 기능은 확보할 수 있습니다.** 다만 고객 고유의 정책(예: 사용량 기반 동적 우선순위, 데드라인/SLA 기반 정렬)은 기본 기능으로 표현되지 않아 확장이나 커스텀 개발이 필요할 수 있습니다. 정책별 지원 여부는 [docs/policy-support.md](policy-support.md)에 정리합니다(작성 중).
 
 > [!NOTE]
 > **Gang scheduling**: 분산 학습 Job의 Pod 전체를 **모두 배치할 수 있을 때만 한꺼번에** 배치하는 방식입니다. 기본 kube-scheduler는 Pod를 하나씩 배치하기 때문에, Job 두 개가 GPU(Graphics Processing Unit)를 나눠 가진 채 둘 다 시작하지 못하는 deadlock이 생길 수 있습니다.
@@ -17,12 +17,12 @@ Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang s
 
 | 기능 | Kueue 리소스/설정 | 내용 |
 |---|---|---|
-| 계층 큐 | ClusterQueue, LocalQueue | 클러스터 단위 쿼터(ClusterQueue)와 namespace/팀 단위 큐(LocalQueue) |
-| 우선순위, 선점 | WorkloadPriorityClass, `preemption` | 큐 안의 순서를 정하고, 우선순위가 높은 Workload가 낮은 Workload를 선점 |
-| 쿼터 공유 | Cohort, `borrowingLimit`, `lendingLimit` | 남는 쿼터를 빌려 주고 빌려 오기, 원래 주인이 필요하면 회수(reclaim) |
-| 공정 분배 | Fair Sharing | Cohort 안에서 ClusterQueue별 사용 비율을 `weight` 기준으로 조절 |
-| gang에 가까운 동작 | all-or-nothing admission, `waitForPodsReady` | Job 전체 쿼터를 한 번에 확보하고, Pod가 제한 시간 안에 모두 Ready가 되지 않으면 Job을 큐로 돌려보냄 |
-| 토폴로지 배치 | Topology-Aware Scheduling (TAS) | rack, block 같은 노드 토폴로지를 고려해 Pod를 모아 배치 |
+| 계층 큐 | [ClusterQueue](https://kueue.sigs.k8s.io/docs/concepts/cluster_queue/), LocalQueue | 클러스터 단위 쿼터(ClusterQueue)와 namespace/팀 단위 큐(LocalQueue) |
+| 우선순위, 선점 | [WorkloadPriorityClass](https://kueue.sigs.k8s.io/docs/concepts/workload_priority_class/), `preemption` | 큐 안의 순서를 정하고, 우선순위가 높은 Workload가 낮은 Workload를 선점 |
+| 쿼터 공유 | [Cohort](https://kueue.sigs.k8s.io/docs/concepts/cohort/), `borrowingLimit`, `lendingLimit` | 남는 쿼터를 빌려 주고 빌려 오기, 원래 주인이 필요하면 회수(reclaim) |
+| 공정 분배 | [Fair Sharing](https://kueue.sigs.k8s.io/docs/concepts/fair_sharing/) | Cohort 안에서 ClusterQueue별 사용 비율을 `weight` 기준으로 조절 |
+| gang에 가까운 동작 | all-or-nothing admission, [`waitForPodsReady`](https://kueue.sigs.k8s.io/docs/tasks/manage/setup_wait_for_pods_ready/) | Job 전체 쿼터를 한 번에 확보하고, Pod가 제한 시간 안에 모두 Ready가 되지 않으면 Job을 큐로 돌려보냄 |
+| 토폴로지 배치 | Topology-Aware Scheduling ([TAS](https://kueue.sigs.k8s.io/docs/concepts/topology_aware_scheduling/)) | rack, block 같은 노드 토폴로지를 고려해 Pod를 모아 배치 |
 
 > [!NOTE]
 > **Cohort**: 서로 쿼터를 빌려 주고 빌려 올 수 있는 ClusterQueue 묶음입니다.
@@ -58,7 +58,7 @@ Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang s
   |---|---|---|
   | GPU 노드를 Kueue 전용으로 두고 TAS flavor + `waitForPodsReady` | 실무적으로 충분 | S5a(deadlock 없음), S5b(노드 부족 시 admission 거부) |
   | TAS 없이 쿼터만 사용 | 부족. 쿼터와 실제 노드가 어긋나면 timeout까지 GPU가 놀고 재시도를 반복 | S5c |
-  | Kueue를 거치지 않는 Pod가 같은 GPU 노드를 사용 | 부족. admission과 bind 사이에 다른 Pod가 자리를 차지해 gang이 깨짐(3회 중 3회). ValidatingAdmissionPolicy로 Kueue 밖 GPU Pod를 막으면 해결 | S7, S7b |
+  | Kueue를 거치지 않는 Pod가 같은 GPU 노드를 사용 | 부족. admission과 bind 사이에 다른 Pod가 자리를 차지해 gang이 깨짐(3회 중 3회). [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/)로 Kueue 밖 GPU Pod를 막으면 해결 | S7, S7b |
   | MPI(Message Passing Interface)처럼 모든 Pod의 동시 bind가 꼭 필요한 작업 | Pod 단위 gang(Volcano, KAI, Coscheduling)이 더 확실 | V5, K5 |
 - Pod 단위 gang scheduling이 필요하면 아래 대안이 있습니다.
 - 사용량에 따라 우선순위를 동적으로 바꾸거나, 데드라인/SLA로 정렬하는 등 고객 고유의 비즈니스 규칙은 기본 기능만으로 표현하기 어려울 수 있습니다.
@@ -81,20 +81,20 @@ Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang s
 | | 다른 팀의 낮은 우선순위 선점 | ⚠️ 빌려 쓰는 중일 때만 (`borrowWithinCohort`, `maxPriorityThreshold`) | 설정만 | ⚠️ reclaim과 queue 우선순위로 일부 | - |
 | | 실행 중 우선순위 변경 | ✅ Job label 변경 | S9 | ❌ 확인된 방법 없음 | - |
 | | 선점 금지 대상 | ⚠️ 우선순위로만 구분 | - | ✅ PriorityClass 100 이상은 선점 불가 | 문서 |
-| 선점 제어 | 최소 실행 시간 보장 | ✅ alpha PreemptionConfig `timeConstraints.execution` | S10a | ✅ `preemptMinRuntime`, `reclaimMinRuntime` | ➖ |
-| | 선점 빈도 제한 | ✅ alpha PreemptionLimit | S10b | ❌ | - |
-| gang | all-or-nothing | ✅ Job 단위 admission (Pod는 kube-scheduler가 bind) | S5a | ✅ Pod 단위 gang (PodGroup minMember) | K5 |
+| 선점 제어 | 최소 실행 시간 보장 | ✅ alpha [PreemptionConfig](https://github.com/kubernetes-sigs/kueue/tree/main/keps/13396-configurable-preemptions) `timeConstraints.execution` | S10a | ✅ [`preemptMinRuntime`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/queues), `reclaimMinRuntime` | ➖ |
+| | 선점 빈도 제한 | ✅ alpha [PreemptionLimit](https://github.com/kubernetes-sigs/kueue/tree/main/keps/16925-preemption-limits) | S10b | ❌ | - |
+| gang | all-or-nothing | ✅ Job 단위 admission (Pod는 kube-scheduler가 bind) | S5a | ✅ Pod 단위 gang ([PodGroup](https://volcano.sh/en/docs/podgroup/) minMember) | K5 |
 | | 노드가 모자랄 때 | ✅ TAS flavor는 admission 거부. TAS가 없으면 ⚠️ timeout까지 GPU 유휴 | S5b, S5c | ✅ bind하지 않음 | K5 |
 | | 다른 스케줄러 Pod와 경합 | ❌ gang이 깨짐. ValidatingAdmissionPolicy로 막아야 함 | S7, S7b | ➖ 자체 스케줄러지만 default-scheduler Pod와 같은 노드를 쓰면 경합 가능 | - |
 | 토폴로지 | rack/block 단위 배치 | ✅ TAS required / preferred | S6, S6b | ➖ Topology 지원 | - |
 | | 노드 장애 후 재배치 | ✅ TAS `NodeFailures`로 전체 evict 후 재admission | S8 | ➖ | - |
 | 활용률 | 작은 Job으로 빈자리 채우기 | ⚠️ `BestEffortFIFO`로 뒤 Job admission. 큰 Job 자리 예약은 없어서 큰 Job이 계속 밀릴 수 있음 | S1 | ⚠️ backfill. 큰 Job 보호 방식은 미검증 | - |
 | | 단편화 해소 (Pod 재배치) | ❌ | - | ➖ consolidation | - |
-| | GPU 나눠 쓰기 | ⚠️ MIG(Multi-Instance GPU) 프로파일을 resource로 쿼터만 관리. 분할은 GPU Operator가 함 | G3 (G4 MIG는 용량 부족으로 미검증) | ✅ `gpu-fraction` | G3 (L4 1장에 0.5 × 2) |
+| | GPU 나눠 쓰기 | ⚠️ [MIG(Multi-Instance GPU)](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/) 프로파일을 resource로 쿼터만 관리. 분할은 [GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/index.html)가 함 | G3 (G4 MIG는 용량 부족으로 미검증) | ✅ [`gpu-fraction`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/gpu-sharing) | G3 (L4 1장에 0.5 × 2) |
 | | 여러 GPU 종류 (H100/A100) | ➖ ResourceFlavor + `flavorFungibility` | Phase 4 | ➖ nodeSelector, Queue별 resource | - |
 | 확장 | 오토스케일 연동 | ➖ ProvisioningRequest (Cluster Autoscaler) | - | ➖ Pending Pod로 Karpenter/CA 동작 | - |
-| | 멀티 클러스터 | ➖ MultiKueue | - | ❌ | - |
-| | 대규모 처리량 | 🧪 | L1, L2, L4 (KWOK(Kubernetes WithOut Kubelet) 192노드, GPU 1,536장) | 🧪 | L5 |
+| | 멀티 클러스터 | ➖ [MultiKueue](https://kueue.sigs.k8s.io/docs/concepts/multikueue/) | - | ❌ | - |
+| | 대규모 처리량 | 🧪 | L1, L2, L4 ([KWOK(Kubernetes WithOut Kubelet)](https://kwok.sigs.k8s.io/) 192노드, GPU 1,536장) | 🧪 | L5 |
 
 > [!IMPORTANT]
 > **요약**

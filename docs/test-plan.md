@@ -6,10 +6,10 @@ Amazon EKS(Amazon Elastic Kubernetes Service) `k8s-gpu-sched`, Kubernetes 1.35, 
 
 | 노드 그룹 | 인스턴스 | 대수 | 용도 |
 |---|---|---|---|
-| `system` | m5.xlarge | 2 | Kueue, Volcano, KAI Scheduler, KWOK(Kubernetes WithOut Kubelet) controller, Prometheus |
+| `system` | m5.xlarge | 2 | [Kueue](https://kueue.sigs.k8s.io/docs/overview/), [Volcano](https://volcano.sh/en/docs/), [KAI Scheduler](https://github.com/kai-scheduler/KAI-Scheduler), [KWOK(Kubernetes WithOut Kubelet)](https://kwok.sigs.k8s.io/) controller, Prometheus |
 | `fake-gpu` | m5.xlarge | 8 | 노드마다 `nvidia.com/gpu: 8` patch (GPU(Graphics Processing Unit) 64장). block 2 × rack 2 × 노드 2 label |
-| `gpu-l4` | g6.xlarge (L4 × 1) | 0 → 2 | device plugin, 실제 GPU 할당, 2노드 GPU gang, time-slicing |
-| `gpu-a100` | p4d.24xlarge (A100 40GB × 8) | 0 → 1 | MIG(Multi-Instance GPU) |
+| `gpu-l4` | g6.xlarge (L4 × 1) | 0 → 2 | [device plugin](https://github.com/NVIDIA/k8s-device-plugin), 실제 GPU 할당, 2노드 GPU gang, [time-slicing](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-sharing.html) |
+| `gpu-a100` | p4d.24xlarge (A100 40GB × 8) | 0 → 1 | [MIG(Multi-Instance GPU)](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/) |
 | KWOK 가짜 노드 | 없음 | 약 200 | H100×8 128대 + A100×8 64대 (GPU 약 1,536장), 4 block × 8 rack |
 
 > [!NOTE]
@@ -29,7 +29,7 @@ Kueue, Volcano, KAI Scheduler가 같은 노드의 자원을 두고 경쟁하지 
 | KAI Scheduler | v0.22.0 |
 | scheduler-plugins (Coscheduling) | v0.36.8 |
 | KWOK | v0.8.0 |
-| NVIDIA GPU Operator | v26.7.3 |
+| NVIDIA [GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/index.html) | v26.7.3 |
 | NVIDIA device plugin | v0.20.2 |
 
 ## 3. 시나리오
@@ -44,12 +44,12 @@ Kueue, Volcano, KAI Scheduler가 같은 노드의 자원을 두고 경쟁하지 
 ### Phase 1. Kueue (`fake-gpu` 노드)
 | ID | 시나리오 | 확인할 내용 |
 |---|---|---|
-| S1 | ClusterQueue/LocalQueue 쿼터 | 쿼터를 넘는 Job이 대기하는지 |
-| S2 | WorkloadPriorityClass, preemption | 높은 우선순위 Job이 낮은 우선순위 Job을 선점하는지 |
-| S3 | Cohort borrowing/lending, reclaim | 빌려 쓴 쿼터를 원래 주인이 회수하는지 |
-| S4 | Fair Sharing | 경쟁 상황의 팀별 GPU 배분 비율 |
+| S1 | [ClusterQueue](https://kueue.sigs.k8s.io/docs/concepts/cluster_queue/)/LocalQueue 쿼터 | 쿼터를 넘는 Job이 대기하는지 |
+| S2 | [WorkloadPriorityClass](https://kueue.sigs.k8s.io/docs/concepts/workload_priority_class/), preemption | 높은 우선순위 Job이 낮은 우선순위 Job을 선점하는지 |
+| S3 | [Cohort](https://kueue.sigs.k8s.io/docs/concepts/cohort/) borrowing/lending, reclaim | 빌려 쓴 쿼터를 원래 주인이 회수하는지 |
+| S4 | [Fair Sharing](https://kueue.sigs.k8s.io/docs/concepts/fair_sharing/) | 경쟁 상황의 팀별 GPU 배분 비율 |
 | S5 | all-or-nothing, waitForPodsReady | S0 deadlock이 해결되는지, timeout 후 requeue |
-| S6 | TAS(Topology-Aware Scheduling) | rack/block `required`, `preferred` 배치 결과 |
+| S6 | [TAS(Topology-Aware Scheduling)](https://kueue.sigs.k8s.io/docs/concepts/topology_aware_scheduling/) | rack/block `required`, `preferred` 배치 결과 |
 
 ### Phase 2. gang scheduler 비교 (`fake-gpu` 노드)
 S0, S2, S3, S4, S5를 Volcano, KAI Scheduler로 실행하고(Coscheduling 플러그인은 큐가 없어서 S0, S5만) gang 보장, 선점 방식, 큐 계층, **팀별 할당량의 동적 조절**(빌려 쓰기, 회수, 공정 분배), 설정 복잡도를 비교합니다.
