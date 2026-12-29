@@ -85,7 +85,7 @@ Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang s
 | | 선점 빈도 제한 | ✅ alpha PreemptionLimit | S10b | ❌ | - |
 | gang | all-or-nothing | ✅ Job 단위 admission (Pod는 kube-scheduler가 bind) | S5a | ✅ Pod 단위 gang (PodGroup minMember) | K5 |
 | | 노드가 모자랄 때 | ✅ TAS flavor는 admission 거부. TAS가 없으면 ⚠️ timeout까지 GPU 유휴 | S5b, S5c | ✅ bind하지 않음 | K5 |
-| | 다른 스케줄러 Pod와 경합 | ❌ gang이 깨짐. VAP로 막아야 함 | S7, S7b | ➖ 자체 스케줄러지만 default-scheduler Pod와 같은 노드를 쓰면 경합 가능 | - |
+| | 다른 스케줄러 Pod와 경합 | ❌ gang이 깨짐. ValidatingAdmissionPolicy로 막아야 함 | S7, S7b | ➖ 자체 스케줄러지만 default-scheduler Pod와 같은 노드를 쓰면 경합 가능 | - |
 | 토폴로지 | rack/block 단위 배치 | ✅ TAS required / preferred | S6, S6b | ➖ Topology 지원 | - |
 | | 노드 장애 후 재배치 | ✅ TAS `NodeFailures`로 전체 evict 후 재admission | S8 | ➖ | - |
 | 활용률 | 작은 Job으로 빈자리 채우기 | ⚠️ `BestEffortFIFO`로 뒤 Job admission. 큰 Job 자리 예약은 없어서 큰 Job이 계속 밀릴 수 있음 | S1 | ⚠️ backfill. 큰 Job 보호 방식은 미검증 | - |

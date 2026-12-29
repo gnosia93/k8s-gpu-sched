@@ -121,7 +121,7 @@ Queue 구성: 부모 `gpu-pool` 아래 team-a `quota` 32 / team-b 16 / team-c 16
 - Kueue의 쿼터, 우선순위, 선점, TAS는 Volcano가 bind해도 그대로 동작했습니다(KV3, KV4).
 - 조합이 Kueue 단독보다 나은 곳은 **"쿼터와 실제 노드가 어긋날 때"**입니다. TAS 없는 flavor에서 노드가 모자라거나(KV1), Kueue 밖 Pod가 자리를 가져가는 경우(KV2)입니다. 이때 Volcano는 Pod를 일부만 bind하지 않습니다. 그래서 GPU를 쥔 채 노는 Pod가 생기지 않습니다.
 - 그러나 두 경우 모두 **Job이 실행되지 않는 것은 같습니다.** 그리고 Kueue 쿼터는 timeout까지 묶입니다. Kueue 단독에서도 TAS flavor(S5b)와 ValidatingAdmissionPolicy(S7b)를 쓰면 같은 문제를 admission 단계에서 막을 수 있습니다.
-- 정리하면, **TAS와 VAP를 쓸 수 있으면 Kueue 단독으로 충분합니다.** 조합이 필요한 경우는 두 가지입니다. TAS를 쓸 수 없는 환경(노드 토폴로지 label이 없음 등)이거나, 같은 노드를 Kueue 밖 작업과 꼭 나눠 써야 하는 경우입니다.
+- 정리하면, **TAS와 ValidatingAdmissionPolicy를 쓸 수 있으면 Kueue 단독으로 충분합니다.** 조합이 필요한 경우는 두 가지입니다. TAS를 쓸 수 없는 환경(노드 토폴로지 label이 없음 등)이거나, 같은 노드를 Kueue 밖 작업과 꼭 나눠 써야 하는 경우입니다.
 
 ### 노드 장애 (N1): 스케줄러별 비교
 

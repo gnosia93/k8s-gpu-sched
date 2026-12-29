@@ -5,6 +5,7 @@
 > [!NOTE]
 > 표시: ✅ 테스트로 확인 · ⚠️ 동작하지만 한계 있음 · ❌ 안 됨 · 🧪 테스트 예정 또는 alpha · ➖ 기능은 있으나 미검증.
 > 괄호 안은 테스트 ID입니다(S = Kueue, V = Volcano, K = KAI, KV = Kueue + Volcano, G = 실제 GPU, L = KWOK 대규모). 상세는 [docs/test-results.md](docs/test-results.md)에 있습니다.
+> ValidatingAdmissionPolicy: API 서버가 오브젝트 생성 시 CEL 규칙으로 허용/거부하는 Kubernetes 기본 기능(1.30 GA). 여기서는 Kueue를 거치지 않은 GPU Pod를 거부하는 데 씁니다([정책](manifests/kueue/04-deny-gpu-without-queue.yaml)).
 > 버전: Kueue v0.21.2, Volcano v1.16.1, KAI Scheduler v0.22.0, EKS 1.35 (2026-12-29 기준 stable 최신).
 
 ## 1. 유스케이스별 추천
@@ -22,10 +23,10 @@
 
 ## 2. 기능별 비교
 
-| 필요 기능 | Kueue + TAS (+ VAP) | Kueue + Volcano | Volcano 단독 | KAI 단독 |
+| 필요 기능 | Kueue + TAS (+ ValidatingAdmissionPolicy) | Kueue + Volcano | Volcano 단독 | KAI 단독 |
 |---|---|---|---|---|
 | gang (all-or-nothing) | ✅ Job 단위 (S5a, S5b) | ✅ Job 단위 + Pod 단위 (KV1, KV2) | ✅ Pod 단위 (V0, V5) | ✅ Pod 단위 (K5) |
-| 다른 Pod와 경합할 때 gang 유지 | ❌ → VAP로 ✅ (S7, S7b) | ✅ bind 보류, 깨지지 않음 (KV2) | ➖ | ➖ |
+| 다른 Pod와 경합할 때 gang 유지 | ❌ → ValidatingAdmissionPolicy로 ✅ (S7, S7b) | ✅ bind 보류, 깨지지 않음 (KV2) | ➖ | ➖ |
 | 팀별 쿼터 | ✅ (S1) | Kueue가 담당 | ✅ (V0) | ✅ (K0) |
 | 우선순위 선점 | ✅ Job 단위 (S2) | ✅ Kueue가 Job 단위로 (KV3) | ⚠️ Pod 단위 evict (V2) | ✅ gang 단위 (K2) |
 | 빌려주기와 회수 | ✅ (S3) | Kueue가 담당 | ✅ (V3) | ✅ (K3) |
@@ -53,7 +54,9 @@
   - 빈 GPU가 흩어졌습니다(F1).
 - **Kueue + Volcano 조합**은 Volcano 기반 작업이 이미 있거나, TAS를 쓸 수 없는 환경에서 의미가 있습니다.
   - Volcano가 Pod를 일부만 bind하지 않아서, 쿼터와 실제 노드가 어긋나도 GPU를 쥐고 노는 Pod가 없었습니다(KV1, KV2).
-  - 하지만 Job이 못 도는 것은 같습니다. TAS와 VAP를 쓰는 Kueue 단독보다 나은 점은 없었고, 스케줄러가 두 개가 되는 운영 부담이 생깁니다.
+  - 하지만 Volcano는 Pod를 **안 띄웠을 뿐**, 자리가 없으니 Job은 계속 기다렸습니다. 그동안 Kueue는 이미 admission한 Job의 쿼터를 timeout까지 잡고 있었습니다.
+  - Kueue 단독에서도 두 상황을 **처음부터 생기지 않게** 막을 수 있었습니다. TAS는 노드가 모자라면 admission 자체를 거부합니다(S5b). ValidatingAdmissionPolicy는 Kueue 밖 GPU Pod를 생성 단계에서 거부합니다(S7b). 즉 Volcano는 문제가 생긴 뒤 피해를 줄이고, TAS와 ValidatingAdmissionPolicy는 문제를 미리 막습니다.
+  - 그래서 TAS와 ValidatingAdmissionPolicy를 쓸 수 있으면 Volcano를 더해서 얻는 것이 없었고, 스케줄러가 두 개가 되는 운영 부담만 생깁니다.
 - **KAI 단독**은 GPU를 소수 단위로 나눠 쓰거나 선점 보호가 기본으로 필요할 때 가장 유력합니다. 쿼터, 공정 분배, gang, fragmentation 방지는 Kueue + TAS와 같은 수준이었습니다. 다만 노드 장애 시 batch Job이 실패로 끝났습니다. 실제 사용 시에는 `podFailurePolicy`나 재시작 controller가 필요합니다.
 - **Volcano 단독**은 팀 간 정책(공정 분배, 선점), 노드 장애, fragmentation에서 모두 상대적으로 불리했습니다.
 
