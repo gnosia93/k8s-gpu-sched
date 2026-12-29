@@ -17,14 +17,17 @@
 #   GPU           Pod당 nvidia.com/gpu (기본 8)
 #   DURATION      rendezvous 이후 sleep 초 (기본 120)
 #   RDZV_TIMEOUT  rendezvous 대기 한도 초 (기본 0 = 무한)
+#   BACKOFF_LIMIT Job backoffLimit (기본 0). evict 방식으로 선점하는 스케줄러(Volcano, KAI)에서는 0이면 선점 즉시 Job이 Failed가 된다
 #   QUEUE         Kueue LocalQueue 이름 (있으면 kueue.x-k8s.io/queue-name label 추가)
 #   PRIORITY      Kueue WorkloadPriorityClass 이름
 #   SCHEDULER     schedulerName (기본 default-scheduler)
+#   PRIORITY_CLASS  Pod spec.priorityClassName (Kubernetes PriorityClass, Volcano/KAI용)
 #   NODE_ROLE     nodeSelector role 값 (기본 fake-gpu, 빈 값이면 nodeSelector 없음)
 #   TAS_REQUIRED  Kueue TAS required topology level label (예: topology.example.com/rack)
 #   TAS_PREFERRED Kueue TAS preferred topology level label
 #   POD_ANNOTATIONS / POD_LABELS  추가할 Pod annotation/label (YAML 한 줄씩, 8칸 들여쓰기 없이 "key: value" 형태, 줄바꿈 구분)
 #   JOB_LABELS    추가할 Job label (같은 형태)
+#   JOB_ANNOTATIONS 추가할 Job annotation (같은 형태)
 set -euo pipefail
 
 : "${NAME:?NAME is required}"
@@ -33,6 +36,7 @@ REPLICAS=${REPLICAS:-2}
 GPU=${GPU:-8}
 DURATION=${DURATION:-120}
 RDZV_TIMEOUT=${RDZV_TIMEOUT:-0}
+BACKOFF_LIMIT=${BACKOFF_LIMIT:-0}
 SCHEDULER=${SCHEDULER:-default-scheduler}
 NODE_ROLE=${NODE_ROLE-fake-gpu}
 IMAGE=${IMAGE:-public.ecr.aws/docker/library/busybox:1.36}
@@ -89,11 +93,12 @@ metadata:
   namespace: ${NS}
   labels:
 $(echo "${job_labels}" | indent '    ')
+$( [[ -n "${JOB_ANNOTATIONS:-}" ]] && { echo "  annotations:"; echo "${JOB_ANNOTATIONS}" | indent '    '; } )
 spec:
   completionMode: Indexed
   parallelism: ${REPLICAS}
   completions: ${REPLICAS}
-  backoffLimit: 0
+  backoffLimit: ${BACKOFF_LIMIT}
   template:
     metadata:
       labels:
@@ -102,6 +107,7 @@ $(echo "${pod_labels}" | indent '        ')
 $(echo "${pod_annotations}" | indent '        ')
     spec:
       schedulerName: ${SCHEDULER}
+$( [[ -n "${PRIORITY_CLASS:-}" ]] && echo "      priorityClassName: ${PRIORITY_CLASS}" )
       subdomain: ${NAME}
       restartPolicy: Never
       terminationGracePeriodSeconds: 5
