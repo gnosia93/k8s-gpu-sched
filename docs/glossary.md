@@ -60,7 +60,7 @@
 > **Volcano**: CNCF 배치 스케줄러입니다. kube-scheduler 대신 쓰는 별도 스케줄러(`schedulerName: volcano`)이고, PodGroup(`minMember`)으로 Pod 단위 gang scheduling을 하고, Queue로 쿼터와 우선순위를 관리합니다.
 
 > [!NOTE]
-> **KAI Scheduler**: NVIDIA가 Run:ai 스케줄러를 오픈소스로 공개한 Kubernetes 스케줄러입니다. 계층 큐, fairness, gang scheduling, GPU sharing(fractional GPU)을 지원합니다.
+> **KAI Scheduler**: NVIDIA가 2024년에 인수한 Run:ai의 스케줄러를 2025년에 Apache 2.0으로 공개한 Kubernetes 스케줄러입니다. 저장소는 `kai-scheduler/KAI-Scheduler`(이전 `NVIDIA/KAI-Scheduler`)이고, kube-batch를 기반으로 만들었습니다. Volcano처럼 kube-scheduler를 대신하는 별도 스케줄러(`schedulerName: kai-scheduler`)입니다. 계층 큐(quota, over-quota weight, limit), fairness와 reclaim, PodGroup 기반 gang scheduling(podgrouper가 PodGroup을 자동 생성), GPU sharing(fractional GPU), bin-packing/spread, consolidation을 지원합니다. NVIDIA GPU Operator 설치를 전제로 합니다.
 
 > [!NOTE]
 > **Coscheduling 플러그인**: kubernetes-sigs/scheduler-plugins 프로젝트의 플러그인입니다. kube-scheduler에 PodGroup 기반 gang scheduling을 추가합니다.
