@@ -9,13 +9,13 @@
 
 조건
 - 이미지: `pytorch-training:2.5.1-gpu-py311-cu124-ubuntu22.04-ec2`(AWS Deep Learning Containers), **압축 10.2GB**
-- 노드: m5.xlarge, gp3 80GB(3000 IOPS, 125 MiB/s), EKS AL2023 기본 containerd(SOCI 설정 안 함), AZ 2a/2b/2d에 고르게
+- 노드: m5.xlarge, gp3 EBS(Elastic Block Store) 80GB(3000 IOPS(Input/Output Operations Per Second), 125 MiB/s), EKS(Elastic Kubernetes Service) AL2023(Amazon Linux 2023) 기본 containerd(SOCI(Seekable OCI) 설정 안 함), AZ(Availability Zone) 2a/2b/2d에 고르게
 - 단계마다 node group을 0대로 줄였다가 다시 늘렸습니다. 그래서 **모든 노드가 이미지를 처음 받는(cold) 상태**에서 쟀습니다. Pod는 `nodeName`으로 바로 놓아 스케줄러 영향을 뺐습니다.
 - 경로 두 가지
-  - **NAT gateway:** public ECR(`public.ecr.aws`) → 인터넷 → NAT gateway 1개(AZ 2a) → 노드
-  - **VPC endpoint:** 같은 이미지를 private ECR에 복사 → `ecr.api`·`ecr.dkr` interface endpoint + S3 gateway endpoint → 노드. public ECR용 VPC endpoint는 없어서 private ECR로 옮겨야 합니다.
+  - **NAT(Network Address Translation) gateway:** public ECR(Elastic Container Registry, `public.ecr.aws`) → 인터넷 → NAT gateway 1개(AZ 2a) → 노드
+  - **VPC(Virtual Private Cloud) endpoint:** 같은 이미지를 private ECR에 복사 → `ecr.api`·`ecr.dkr` interface endpoint + S3 gateway endpoint → 노드. public ECR용 VPC endpoint는 없어서 private ECR로 옮겨야 합니다.
 
-p50·p90은 Pod별 "Pod 생성 → 컨테이너 시작" 시간이고, gang 시작 시간은 첫 Pod 생성부터 마지막 컨테이너 시작까지입니다.
+p50·p90(50번째·90번째 백분위수)은 Pod별 "Pod 생성 → 컨테이너 시작" 시간이고, gang 시작 시간은 첫 Pod 생성부터 마지막 컨테이너 시작까지입니다.
 
 | 노드 수 | NAT gateway: p50 | p90 | **gang 시작 시간** | VPC endpoint: p50 | p90 | **gang 시작 시간** |
 |---|---|---|---|---|---|---|
@@ -26,9 +26,9 @@ p50·p90은 Pod별 "Pod 생성 → 컨테이너 시작" 시간이고, gang 시�
 | 128 | 456s | 625s | **789s** | 273s | 276s | **279s** |
 | 미리 받아 둔 노드 8대 (I1c) | | | **1s** | | | |
 
-- **NAT gateway 경로는 32대부터 늘어집니다.** 128대에서는 가장 늦은 노드가 789초(13분)였고, 노드당 평균 속도는 약 22MB/s까지 떨어졌습니다. 전체 합계는 약 2.8GB/s(22Gbps)로 NAT gateway 상한(100Gbps)보다 훨씬 낮았습니다. 그래서 NAT gateway 공인 IP **하나**로 몰리는 요청을 public ECR이나 그 앞단이 제한하는 것으로 보입니다(추정).
-- **VPC endpoint 경로는 128대까지 그대로입니다.** 8대든 128대든 모든 노드가 279초 안에 끝났습니다.
-- **노드 하나의 상한은 약 275초(10.2GB, 약 37MB/s)입니다.** 경로와 노드 수에 상관없이 같습니다. 이 값은 노드 안에서 정해집니다. layer를 받아 압축을 풀고 gp3 디스크(125 MiB/s)에 쓰는 과정입니다. 이보다 빠르게 하려면 SOCI parallel pull, 더 빠른 디스크(NVMe, gp3 throughput 상향), 미리 받아 두기가 필요합니다.
+- **NAT gateway 경로는 32대부터 늘어집니다.** 128대에서는 gang 시작 시간이 789초(13분)였고, 노드당 평균 속도는 약 22MB/s까지 떨어졌습니다. 전체 합계는 약 2.8GB/s(22Gbps)로 NAT gateway 상한(100Gbps)보다 훨씬 낮았습니다. 그래서 NAT gateway 공인 IP **하나**로 몰리는 요청을 public ECR이나 그 앞단이 제한하는 것으로 보입니다(추정).
+- **VPC endpoint 경로는 128대까지 그대로입니다.** 노드 수와 관계없이 gang 시작 시간이 277~282초였습니다.
+- **노드 하나의 상한은 약 275초(10.2GB, 약 37MB/s)입니다.** 경로와 노드 수에 상관없이 같습니다. 이 값은 노드 안에서 정해집니다. layer를 받아 압축을 풀고 gp3 디스크(125 MiB/s)에 쓰는 과정입니다. 이보다 빠르게 하려면 SOCI parallel pull, 더 빠른 디스크(instance store NVMe(Non-Volatile Memory Express), gp3 throughput 상향), 미리 받아 두기가 필요합니다.
 - **미리 받아 두면 1초 안에 시작합니다**(I1c).
 - **노드 1대만 받을 때(I1a)** 는 8.5GB 이미지로 219~221초였습니다. 한 노드(ip-192-168-100-32)만 296초였는데, 같은 노드가 두 번 모두 느렸습니다. 다른 테스트 Pod가 함께 돌던 기존 노드라서 그런 것으로 보입니다(원인 미확인). 처음 8대 측정(I1b, 기존 노드)이 377초로 느렸던 것도 같은 이유입니다. 새 노드로 다시 재니 281초였습니다.
 - **Kueue `waitForPodsReady.timeout`은 2분이면 모자랍니다.** 이 이미지는 cold 노드에서 최소 4.5분이 걸립니다. NAT gateway 경로 128대에서는 13분이었습니다.
@@ -36,7 +36,7 @@ p50·p90은 Pod별 "Pod 생성 → 컨테이너 시작" 시간이고, gang 시�
 로그: [NAT gateway 16~128대, 8대](../results/i1-image-pull/i1-image-pull-scale.md) · [VPC endpoint 8~128대](../results/i1-image-pull/i1-image-pull-scale-vpce.md) · [노드 1대, 미리 받아 둔 경우](../results/i1-image-pull/i1-image-pull-cold.md) · [첫 측정](../results/i1-image-pull/i1-image-pull-run1.md) · 스크립트 [i1-image-pull.sh](../scripts/i1-image-pull.sh), [vpc-endpoints-ecr.sh](../infra/vpc-endpoints-ecr.sh)
 
 > [!NOTE]
-> - ECR interface endpoint는 서울에서 AZ 2a/2b/2c만 지원합니다(2d 없음). 2d 노드는 다른 AZ의 endpoint로 DNS가 연결됩니다. 이 연결로는 작은 API 요청만 오가고, layer는 S3 gateway endpoint로 받습니다. 그래도 2d 노드가 느리지 않았습니다.
+> - ECR interface endpoint는 서울에서 AZ 2a/2b/2c만 지원합니다(2d 없음). 2d 노드는 DNS(Domain Name System)로 다른 AZ의 endpoint에 연결됩니다. 이 연결로는 작은 API 요청만 오가고, layer는 S3 gateway endpoint로 받습니다. 그래도 2d 노드가 느리지 않았습니다.
 > - 노드 containerd에서 이미지를 `ctr images rm`으로 지워도 content가 남아 다시 받는 데 1초가 걸렸습니다(무효로 처리한 2회차). cold 측정에는 새 노드나 한 번도 받지 않은 이미지를 써야 합니다.
 
 ## 왜 문제인가
