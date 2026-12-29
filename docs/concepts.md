@@ -94,7 +94,7 @@
 | | 여러 GPU 종류 (H100/A100) | ➖ ResourceFlavor + `flavorFungibility` | Phase 4 | ➖ nodeSelector, Queue별 resource | - |
 | 확장 | 오토스케일 연동 | ➖ ProvisioningRequest (Cluster Autoscaler) | - | ➖ Pending Pod로 Karpenter/CA 동작 | - |
 | | 멀티 클러스터 | ➖ [MultiKueue](https://kueue.sigs.k8s.io/docs/concepts/multikueue/) | - | ❌ | - |
-| | 대규모 처리량 | 🧪 | L1, L2, L4 ([KWOK(Kubernetes WithOut Kubelet)](https://kwok.sigs.k8s.io/) 192노드, GPU 1,536장) | 🧪 | L5 |
+| | 대규모 처리량 | ✅ | L1, L2, L5 ([KWOK(Kubernetes WithOut Kubelet)](https://kwok.sigs.k8s.io/) 192노드, GPU 1,536장, Job 2,000개 10분 안에 99%). `blockAdmission`은 꺼야 함 | ⚠️ | L5 (binder resource를 올려야 함, 96%) |
 
 > [!IMPORTANT]
 > **요약**

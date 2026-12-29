@@ -31,13 +31,13 @@
 | 우선순위 선점 | ✅ Job 단위 (S2) | ✅ Kueue가 Job 단위로 (KV3) | ⚠️ Pod 단위 evict (V2) | ✅ gang 단위 (K2) |
 | 빌려주기와 회수 | ✅ (S3) | Kueue가 담당 | ✅ (V3) | ✅ (K3) |
 | 남는 GPU 공정 분배 | ✅ (S4) | Kueue가 담당 | ⚠️ 한 팀에 몰림 (V4) | ✅ (K4) |
-| 실행 중 우선순위 변경 (operator로 확장) | ✅ label 변경 (S9, S11) | ✅ Kueue가 담당 | 🧪 (V9) | ❌ PodGroup 변경이 되돌려짐 (K9) |
+| 실행 중 우선순위 변경 (operator로 확장) | ✅ label 변경 (S9, S11) | ✅ Kueue가 담당 | ⚠️ PodGroup 변경은 유지되지만 선점이 Pod 단위라 gang이 반쯤 남음 (V9) | ❌ PodGroup 변경이 되돌려짐 (K9) |
 | 최소 실행 시간 보장, 선점 빈도 제한 | ✅ 둘 다 alpha (S10a, S10b) | Kueue가 담당 (alpha) | ❌ | ✅ 최소 실행 시간만 (➖ 미검증) |
 | 토폴로지 (rack/block) | ✅ (S6, S6b) | ✅ Kueue TAS를 Volcano가 지킴 (KV4) | ➖ HyperNode | ➖ |
 | 노드 장애 후 재스케줄링 | ✅ 전체 evict 후 재실행 (S8) | ➖ (Kueue가 담당할 것으로 예상, 미검증) | ⚠️ 남은 Pod가 GPU를 쥔 채 실행 (N1) | ⚠️ 남은 Pod 정리, Job은 Failed (N1) |
 | fragmentation 방지 | ✅ TAS가 모아서 배치 (F1). TAS 없으면 ❌ | ➖ Volcano binpack 설정에 따름 | ❌ 기본 설정 / ✅ `binpack.resources: nvidia.com/gpu` 설정 (F1) | ✅ 기본 설정 (F1) |
 | GPU 나눠 쓰기 | ⚠️ 직접 나누지 않음. [GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/index.html)가 MIG로 미리 나눈 조각(`nvidia.com/mig-1g.5gb` 등)이나 [time-slicing](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-sharing.html) 복제본을 **쿼터로 세기만** 함 (G3 time-slicing ✅, A100 MIG 실제 테스트 G4는 p4d 용량 부족으로 못 함) | ⚠️ Kueue와 같음 | ⚠️ 직접 나누지 않음 ([device plugin](https://github.com/NVIDIA/k8s-device-plugin) 기능 사용) | ✅ 스케줄러가 소수 단위로 나눔 (`gpu-fraction: 0.5`, G3). 메모리 격리는 없음 |
-| 대규모 처리량 (노드 192대, GPU 1,536장) | 🧪 (L1, L2, L4) | | 🧪 (L5) | 🧪 (L5) |
+| 대규모 처리량 (노드 192대, GPU 1,536장) | ✅ Job 2,000개를 10분 안에 99% bind (L1, L5). `waitForPodsReady.blockAdmission`은 꺼야 함. 대량 선점 ✅ (L2), 대규모 TAS ⚠️ rack 위반 1건 (L4) | ➖ | ✅ 99% (L5) | ⚠️ binder 기본 메모리로는 OOMKilled. resource를 올린 뒤 96% (L5) |
 
 ## 3. 현재까지의 결론 (2026-12-29)
 
@@ -64,7 +64,6 @@
 
 | ID | 내용 | 상태 |
 |---|---|---|
-| L1~L5 | KWOK 가짜 노드 192대(GPU 1,536장)에서 처리량, 대량 선점, 대규모 TAS, Kueue / KAI / Volcano 비교 | 진행 중 |
 | G4 | A100 MIG + Kueue MIG 쿼터. 2026-12-29 12:44 UTC(Coordinated Universal Time)에 다시 시도했지만 p4d.24xlarge `InsufficientInstanceCapacity`(ap-northeast-2b, 2d) | **미검증** (매니페스트와 스크립트만 준비: [kueue-mig.yaml](manifests/gpu/kueue-mig.yaml), [phase3-g4-mig.sh](scripts/phase3-g4-mig.sh)) |
 
 ## 4. 실행 중 우선순위 올리기: operator로 확장하는 방법
@@ -79,7 +78,7 @@
 | Kueue (alpha) | Workload `spec.priorityBoost` (feature gate `PriorityBoost`) | ➖ 우선순위에 숫자를 더하는 방식. 단계(class)가 아니라 연속값으로 올릴 수 있음 | 없음 | CRD(CustomResourceDefinition) 확인만 |
 | KAI Scheduler | PodGroup `spec.priorityClassName` | ⚠️ KAI pod-grouper가 15초 안에 원래 값으로 되돌림. 되돌리기 전 잠깐 사이에 선점이 일어나기도 했지만 믿고 쓸 수 없음 | 있음 | K9 |
 | KAI Scheduler | Job label `priorityClassName` | ❌ 이미 만들어진 PodGroup에 반영되지 않음 | 있음 | K9 |
-| Volcano | PodGroup `spec.priorityClassName` | 🧪 V9에서 확인 중 | | V9 |
+| Volcano | PodGroup `spec.priorityClassName` | ⚠️ 변경이 유지되고 선점도 일어남. 다만 낮은 우선순위 gang 2개에서 Pod를 하나씩만 evict해서, 남은 Pod가 GPU를 쥔 채 기다림 | 없음(선점을 Job 단위로 하려면 Volcano Job의 `policies`로 보완) | V9 |
 | Coscheduling 플러그인 | Pod `spec.priority` | ❌ Pod의 priority는 생성 후 바꿀 수 없음(immutable) | 있음 | Kubernetes API(Application Programming Interface) 규칙 |
 
 **operator 구성 (Kueue 기준, S11에서 동작 확인)**
@@ -110,7 +109,7 @@ S11에서는 마감 5분 전인 Job만 `normal`(500)에서 `high`(1000)로 올�
 - **KAI Scheduler:** 우선순위를 바꿀 공식 방법이 없습니다. 선택지는 두 가지입니다.
   - operator가 Job을 더 높은 PriorityClass로 **다시 만듭니다**. 이때 진행 상황은 checkpoint로 이어 가야 합니다.
   - KAI 스케줄러 plugin을 Go로 수정해 annotation의 마감 시각을 직접 읽게 합니다. 이 경우 KAI를 fork하고 이미지를 다시 빌드해야 합니다.
-- **Volcano:** V9 결과에 따라 정리합니다. PodGroup 변경이 반영되지 않으면 Volcano 스케줄러 plugin(`JobOrderFn`, `PreemptableFn`)을 Go로 작성해 넣어야 합니다.
+- **Volcano:** operator가 PodGroup `spec.priorityClassName`을 바꾸면 됩니다(V9). 다만 선점이 Pod 단위라 쫓겨난 gang의 나머지 Pod가 GPU를 계속 쥡니다. batch/v1 Job 대신 Volcano Job을 쓰고 `policies`에 `PodEvicted → RestartJob`을 넣어 gang 전체를 다시 시작하게 하는 방법이 있습니다(미검증).
 - **Kueue + Volcano/KAI 조합:** 우선순위와 선점을 Kueue가 맡으므로 Kueue 방식(label 변경) 그대로 쓸 수 있습니다(KV3에서 Kueue 선점이 Volcano Pod에도 동작함을 확인).
 
 ## 5. 대규모 학습의 빠른 시작: 컨테이너 이미지 다운로드

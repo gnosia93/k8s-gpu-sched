@@ -100,7 +100,7 @@ Queue 구성: 부모 `gpu-pool` 아래 team-a `quota` 32 / team-b 16 / team-c 16
 | ID | 시나리오 | 결과 | 판정 |
 |---|---|---|---|
 | K9 | KAI. 팀 A가 train(50) 2개로 쿼터를 채운 상태에서 Pending인 a-3의 PodGroup `spec.priorityClassName`을 build-preemptible(75)로 변경. 이어서 Job에 `priorityClassName` label 추가 | PodGroup 값은 **15초 안에 pod-grouper가 `train`으로 되돌림**. 되돌리기 전 잠깐 사이에 스케줄러가 a-2를 선점함("preempted by higher priority workload"). Job label은 PodGroup에 반영되지 않음 | ⚠️ 공식 방법 없음, 반영 여부가 타이밍에 달림 [로그](../results/phase2-kai/k9-priority-raise.md) |
-| V9 | Volcano. 같은 조건에서 Pending PodGroup의 `spec.priorityClassName`을 vc-high로 변경 | 🧪 | |
+| V9 | Volcano. 같은 조건(team-a가 vc-low 2개로 deserved 32를 채움)에서 Pending인 a-3의 PodGroup `spec.priorityClassName`을 vc-high로 변경 | 변경이 **유지됨**(15초 뒤에도 vc-high). 75초 안에 a-3이 선점해서 Running. 그런데 Volcano가 **a-1과 a-2에서 Pod를 하나씩만** evict함. a-1, a-2는 각각 Pod 1개 Running + 1개 Pending으로 남아 GPU 16장을 쥐고 계속 기다림(135초 뒤에도 같음) | ⚠️ 우선순위 올리기는 됨. 선점이 Pod 단위라 gang 2개가 반쯤 남음 [로그](../results/phase2-volcano/v9-priority-raise.md) |
 
 ### Phase 2 비교: 같은 시나리오, 스케줄러별 결과
 
@@ -176,6 +176,33 @@ S8과 같은 절차입니다. Pod 8 × GPU 8 Job(`backoffLimit: 6`)이 Running�
 > [!NOTE]
 > Kueue는 GPU를 나누지 않습니다. time-slicing이나 MIG로 나뉜 resource(`nvidia.com/gpu` 복제본, `nvidia.com/mig-1g.5gb` 등)를 **쿼터로 세기만** 합니다. 소수 단위 요청(0.5장)을 스케줄러가 직접 다루는 것은 이 저장소에서 비교한 것 중 KAI뿐입니다.
 
+> [!NOTE]
+> V9는 batch/v1 Job + PodGroup으로 돌렸습니다. Volcano 자체 Job(`batch.volcano.sh/v1alpha1` Job)에는 [`policies`](https://volcano.sh/en/docs/vcjob/)(`event: PodEvicted`, `action: RestartJob`)가 있어서 Pod 하나가 evict되면 Job 전체를 다시 시작하게 할 수 있습니다. 이 저장소에서는 시험하지 않았습니다.
+
 ### Phase 4. KWOK 대규모 (가짜 노드 192대, GPU 1,536장)
 
-진행 중입니다.
+KWOK 가짜 노드 192대(노드당 GPU 8장, H100 flavor 128대 / A100 flavor 64대, block 4개 x rack 12개), 팀 16개. Workload 크기는 Pod 1/2/4/8개 x GPU 8장 = 50/25/15/10%, 우선순위 low 30 / normal 60 / high 10%, seed 42로 고정했습니다.
+
+> [!WARNING]
+> Pod 실행 시간은 KWOK annotation으로 60~300초를 주었지만 **그보다 빨리 끝났습니다.** Workload 2,000개(평균 GPU 19.2장, 평균 180초)는 GPU 1,536장으로 약 75분이 걸려야 하는데 10분 안에 거의 다 끝났습니다. 그래서 아래 L1과 L5는 GPU 용량보다 **스케줄러가 Job을 얼마나 빨리 받아서 bind하는지(처리량)** 를 본 결과입니다. "Running Pod의 GPU 합계"도 순간값이라 활용률 비교에 쓰지 않았습니다.
+
+| ID | 시나리오 | 결과 | 판정 |
+|---|---|---|---|
+| L1 | Kueue. Workload 2,000개 일괄 제출, `waitForPodsReady.blockAdmission: true` | 600초 동안 54개만 admit(p50 328초). blockAdmission은 앞 Workload의 Pod가 모두 Ready될 때까지 **다음 admission을 막으므로** 사실상 한 번에 하나씩 처리 | ❌ 대규모에서는 쓰면 안 됨 [로그](../results/phase4-kwok/l1-bulk-submit-blockadmission.md) |
+| L1 | Kueue. 같은 제출, `blockAdmission: false` | 60초에 238개 admit(초당 4.0개), GPU 쿼터 1,416 / 1,536 사용. 600초에 1,969개(p50 217초, p99 577초). 선점 사유: 같은 ClusterQueue 안, Cohort reclaim, Fair Sharing | ✅ [로그](../results/phase4-kwok/l1-bulk-submit.md) |
+| L2 | Kueue. low 400개로 채운 뒤 high 150개 제출 | 30초 안에 high 137 / 150 admit, low 124개 선점. 90초에 150 / 150 | ✅ [로그](../results/phase4-kwok/l2-preemption-storm.md) |
+| L4 | Kueue TAS. `required: rack` Job 300개(rack = 노드 4대 = GPU 32장) | 60초에 265개 admit(초당 4.4개, p50 13초). Pod 8개(GPU 64장) Job은 rack 하나에 안 들어가므로 Pending이 맞음. **265개 중 1개가 rack 두 개에 걸쳐 배치됨**(원인 미확인) | ⚠️ [로그](../results/phase4-kwok/l4-tas-at-scale.md) |
+| L5 | 같은 Workload 2,000개를 Kueue / KAI / Volcano로 각각 제출 | 아래 표 | 아래 표 |
+
+L5: Job 생성 → Job의 Pod 전부 bind(`spec.nodeName`)까지 걸린 시간입니다. "완료됐지만 Pod 기록 없음"은 측정 시점에 Pod가 이미 지워져 시간을 잴 수 없었던 Job입니다.
+
+| 스케줄러 | 60초 후 전체 bind | 600초 후 전체 bind (+ Pod 기록 없음) | 600초 시점 p50 / p90 / p99 | 비고 |
+|---|---|---|---|---|
+| Kueue (+ kube-scheduler) | 207 | 1,986 (+0) | 226 / 502 / 577초 | [로그](../results/phase4-kwok/l5-kueue.md) |
+| KAI Scheduler | 194 | 1,858 (+58) | 322 / 531 / 571초 | binder 기본 메모리 limit 200Mi에서 OOMKilled 15회로 멈춤([로그](../results/phase4-kwok/l5-kai-binder-oom.md)). binder 1Gi/2Gi, scheduler 2Gi/4Gi로 올린 뒤 결과 [로그](../results/phase4-kwok/l5-kai.md) |
+| Volcano | 249 | 1,696 (+279) | 180 / 347 / 428초 | p50은 Pod 기록 없는 279개를 뺀 값이라 짧게 나옴 [로그](../results/phase4-kwok/l5-volcano.md) |
+
+- 세 스케줄러 모두 2,000개를 10분 안에 거의 다 처리했습니다(Pod 기록 없는 Job 포함 Kueue 99%, KAI 96%, Volcano 99%). 이 규모에서는 처리량 차이가 결정적이지 않습니다.
+- **KAI는 기본 설정으로는 이 규모를 못 버텼습니다.** binder resource를 `Config` CR(`kai-config`)의 `spec.binder.service.resources`로 올려야 합니다.
+- **Kueue는 `waitForPodsReady.blockAdmission`을 꺼야 합니다.** 켜면 54 / 2,000이었습니다.
+- 큐 설정은 스케줄러마다 다릅니다(Kueue ClusterQueue nominalQuota + Cohort, KAI Queue quota + overQuotaWeight, Volcano Queue deserved + capability). 공정성 결과는 비교하지 않았습니다.

@@ -322,8 +322,10 @@ for p in json.load(open(sys.argv[2]))["items"]:
     ns = p["metadata"]["namespace"]
     if not ns.startswith("kwok-team"): continue
     k = f'{ns}/{p["metadata"]["labels"]["job-name"]}'
-    c = [x for x in p.get("status", {}).get("conditions", []) if x["type"] == "PodScheduled" and x["status"] == "True"]
-    if c: bound.setdefault(k, []).append(P(c[0]["lastTransitionTime"]))
+    # 스케줄러마다 PodScheduled condition을 남기는 방식이 달라서 nodeName + startTime(kubelet/KWOK가 Pod를 받은 시각)을 쓴다
+    st = p.get("status", {})
+    if p["spec"].get("nodeName") and st.get("startTime"):
+        bound.setdefault(k, []).append(P(st["startTime"]))
 lat, done_ts, partial, finished_n = [], [], 0, 0
 for k, j in jobs.items():
     n = j["spec"]["parallelism"]
@@ -338,7 +340,7 @@ for k, j in jobs.items():
         partial += 1
 def pct(a, q):
     a = sorted(a); return a[min(len(a)-1, int(round(q/100*(len(a)-1))))] if a else float("nan")
-print(f"jobs={len(jobs)} bound={len(lat)} finished(Pod 삭제됨)={finished_n} partially_bound(gang 깨짐)={partial}")
+print(f"jobs={len(jobs)} 전체 bind={len(lat)} 완료됐지만 Pod 기록 없음={finished_n} 일부 Pod만 bind(측정 시점)={partial}")
 if lat:
     print(f"job 생성→전체 Pod bind (s): p50={pct(lat,50):.0f} p90={pct(lat,90):.0f} p99={pct(lat,99):.0f}")
     print(f"제출 시작 후 60s 안에 전체 bind된 Job: {len([t for t in done_ts if t - t0 <= 60])}")

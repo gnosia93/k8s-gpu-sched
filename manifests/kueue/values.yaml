@@ -9,9 +9,12 @@ managerConfig:
   structuredOverrides:
     # S5: Pod가 timeout 안에 모두 Ready가 되지 않으면 Workload를 evict하고 다시 큐에 넣는다
     waitForPodsReady:
+      # timeout은 이미지 pull 시간보다 길어야 한다. 10GB 학습 이미지를 처음 받으면 노드당 약 4~6분(I1, docs/image-pull.md)
       timeout: 2m
       recoveryTimeout: 1m
-      blockAdmission: true
+      # Phase 1 초기 테스트는 true로 돌렸다. true면 앞 Workload의 Pod가 모두 Ready될 때까지 다음 admission을 막아서
+      # Workload 2,000개 제출 시 600초에 54개만 admit됐다(L1). Phase 4부터 false. 대규모에서는 false를 권장
+      blockAdmission: false
       requeuingStrategy:
         timestamp: Eviction
         backoffBaseSeconds: 30

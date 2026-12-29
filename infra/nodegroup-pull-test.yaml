@@ -1,0 +1,31 @@
+# I1 확장: 노드 16/32/64/128/256대가 큰 학습 이미지를 동시에 받을 때 (임시 node group, 측정 후 삭제)
+# 생성: eksctl create nodegroup -f infra/nodegroup-pull-test.yaml
+# 삭제: eksctl delete nodegroup -f infra/nodegroup-pull-test.yaml --approve
+#
+# 한 타입만 쓰면 용량이 모자랄 수 있어서 크기가 같은(vCPU 4, 메모리 16GiB) 타입을 섞는다.
+# m5a.xlarge는 ap-northeast-2b/2d에 없어서 넣으면 eksctl이 2a에만 만든다. 그래서 뺐다.
+# 단계마다 0대로 줄였다가 새 노드로 다시 늘려서 항상 이미지가 없는(cold) 노드에서 잰다.
+# 디스크는 fake-gpu node group과 같은 gp3 80GB(3000 IOPS, 125 MiB/s) 기본값.
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: k8s-gpu-sched
+  region: ap-northeast-2
+
+managedNodeGroups:
+  - name: pull-test
+    instanceTypes: ["m5.xlarge", "m6i.xlarge", "m7i.xlarge"]
+    amiFamily: AmazonLinux2023
+    desiredCapacity: 0
+    minSize: 0
+    maxSize: 256
+    privateNetworking: true
+    volumeSize: 80
+    volumeType: gp3
+    labels:
+      role: pull-test
+    taints:
+      - key: role
+        value: pull-test
+        effect: NoSchedule
