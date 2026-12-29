@@ -114,7 +114,22 @@ S11에서는 마감 5분 전인 Job만 `normal`(500)에서 `high`(1000)로 올�
 - **Volcano:** V9 결과에 따라 정리합니다. PodGroup 변경이 반영되지 않으면 Volcano 스케줄러 plugin(`JobOrderFn`, `PreemptableFn`)을 Go로 작성해 넣어야 합니다.
 - **Kueue + Volcano/KAI 조합:** 우선순위와 선점을 Kueue가 맡으므로 Kueue 방식(label 변경) 그대로 쓸 수 있습니다(KV3에서 Kueue 선점이 Volcano Pod에도 동작함을 확인).
 
-## 5. 문서 구성
+## 5. 대규모 학습의 빠른 시작: 컨테이너 이미지 다운로드
+
+gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 학습 시작 시간을 정합니다.** 노드 64대가 10GB 이미지를 동시에 받으면 640GB가 registry에서 한꺼번에 나갑니다. 그런데 비교한 스케줄러(Kueue, Volcano, KAI) 중 이미지 다운로드를 줄여 주는 것은 없습니다. kube-scheduler의 `ImageLocality`도 점수만 조금 더 줄 뿐이고, Kueue TAS가 노드를 고정하면 그마저 영향이 없습니다. 그래서 **registry, 노드, 이미지 쪽에서 풀어야 합니다.**
+
+| 순서 | 방법 | 효과 |
+|---|---|---|
+| 1 | 같은 리전 Amazon ECR(Elastic Container Registry) + VPC(Virtual Private Cloud) endpoint, 외부 이미지는 ECR pull through cache | NAT gateway 대역폭과 비용을 피합니다 |
+| 2 | 이미지를 작게, 모델 가중치와 데이터는 이미지 밖(S3, FSx for Lustre)으로 | 받는 양 자체가 줄어듭니다 |
+| 3 | SOCI(Seekable OCI) parallel pull mode + NVMe에 containerd 저장소 | 이미지 한 개를 병렬로 받고 풉니다. AWS 예시에서 10.7GB가 1분 53초 → 45초 |
+| 4 | 학습 이미지 미리 받기(EBS 스냅샷 data volume, DaemonSet pre-pull) | Job이 오기 전에 노드에 이미지가 있습니다 |
+| 5 | 노드가 수백 대면 P2P(Peer-to-Peer) 배포(Dragonfly, Spegel) | 노드끼리 layer를 나눠 받아 registry 트래픽이 줄어듭니다 |
+| - | Kueue `waitForPodsReady.timeout`을 가장 느린 pull 시간보다 길게 | 이미지를 받는 중인 gang이 timeout으로 evict되지 않습니다 |
+
+자세한 내용, 각 방법의 주의점, 공식 문서 링크는 [docs/image-pull.md](docs/image-pull.md)에 있습니다. 이 내용은 공식 문서를 바탕으로 정리한 것이고, 이 저장소에서 측정하지는 않았습니다.
+
+## 6. 문서 구성
 
 | 문서 | 내용 |
 |---|---|
@@ -122,6 +137,7 @@ S11에서는 마감 5분 전인 Job만 `normal`(500)에서 `high`(1000)로 올�
 | [docs/test-results.md](docs/test-results.md) | 테스트 환경과 Phase별 결과표 (Phase 0~4) |
 | [docs/preemption-and-extension.md](docs/preemption-and-extension.md) | 기본 기능으로 안 되는 선점 정책, Kueue 확장 API로 만드는 방법 |
 | [docs/cases-and-references.md](docs/cases-and-references.md) | LG U+ 사례, 솔루션별 도입 회사와 규모 |
+| [docs/image-pull.md](docs/image-pull.md) | 대규모 학습 시작 시 컨테이너 이미지 다운로드 병목과 해결 방법 |
 | [docs/observability.md](docs/observability.md) | DCGM(NVIDIA Data Center GPU Manager), eBPF(extended Berkeley Packet Filter) 기반 GPU 관측 |
 | [docs/glossary.md](docs/glossary.md) | 용어 설명 |
 | [docs/test-plan.md](docs/test-plan.md) | 테스트 계획, 클러스터 구성, 비용 |
