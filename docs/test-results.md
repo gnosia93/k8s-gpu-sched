@@ -95,12 +95,14 @@ Queue 구성: 부모 `gpu-pool` 아래 team-a `quota` 32 / team-b 16 / team-c 16
 - Queue에 [`preemptMinRuntime`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/queues), `reclaimMinRuntime`(최소 실행 시간을 보장한 뒤에만 선점이나 회수 허용)이 있습니다. Kueue와 Volcano에는 없는 운영 정책입니다.
 - PriorityClass 100이 preemptible 여부를 가르는 기준이라, **기존 PriorityClass 체계를 그대로 가져오면** 의도치 않게 빌려 쓰기가 막힐 수 있습니다.
 
-### 실행 중 우선순위 올리기 (K9, V9)
+### 실행 중 우선순위 올리기 (K9, V9, K11, V11)
 
 | ID | 시나리오 | 결과 | 판정 |
 |---|---|---|---|
 | K9 | KAI. 팀 A가 train(50) 2개로 쿼터를 채운 상태에서 Pending인 a-3의 PodGroup `spec.priorityClassName`을 build-preemptible(75)로 변경. 이어서 Job에 `priorityClassName` label 추가 | PodGroup 값은 **15초 안에 pod-grouper가 `train`으로 되돌림**. 되돌리기 전 잠깐 사이에 스케줄러가 a-2를 선점함("preempted by higher priority workload"). Job label은 PodGroup에 반영되지 않음 | ⚠️ 공식 방법 없음, 반영 여부가 타이밍에 달림 [로그](../results/phase2-kai/k9-priority-raise.md) |
 | V9 | Volcano. 같은 조건(team-a가 vc-low 2개로 deserved 32를 채움)에서 Pending인 a-3의 PodGroup `spec.priorityClassName`을 vc-high로 변경 | 변경이 **유지됨**(15초 뒤에도 vc-high). 75초 안에 a-3이 선점해서 Running. 그런데 Volcano가 **a-1과 a-2에서 Pod를 하나씩만** evict함. a-1, a-2는 각각 Pod 1개 Running + 1개 Pending으로 남아 GPU 16장을 쥐고 계속 기다림(135초 뒤에도 같음) | ⚠️ 우선순위 올리기는 됨. 선점이 Pod 단위라 gang 2개가 반쯤 남음 [로그](../results/phase2-volcano/v9-priority-raise.md) |
+| K11 | KAI. 마감 기반 controller(`BACKEND=kai`): Pending Job만 높은 PriorityClass로 다시 만들기. a-urgent(마감 5분), a-later(5일), 실행 중인 a-1(마감 5분) | a-urgent만 train → build로 재생성, a-2를 gang 단위로 선점하고 Running. a-later는 Pending 유지, a-1은 실행 중이라 건너뜀. 선점된 a-2는 Job Failed(`backoffLimit: 0`) | ✅ Pending Job 한정 [로그](../results/phase2-kai/k11-deadline-controller.md) |
+| V11 | Volcano. 마감 기반 controller(`BACKEND=volcano`): PodGroup `priorityClassName` 변경. a-urgent(마감 5분), a-later(5일) | a-urgent만 vc-low → vc-high, 75초 안에 Running. a-1, a-2에서 Pod가 하나씩만 evict되어 두 gang이 반쯤 남음 | ⚠️ 올리기는 됨, 선점이 Pod 단위 [로그](../results/phase2-volcano/v11-deadline-controller.md) |
 
 ### Phase 2 비교: 같은 시나리오, 스케줄러별 결과
 
@@ -171,7 +173,7 @@ S8과 같은 절차입니다. Pod 8 × GPU 8 Job(`backoffLimit: 6`)이 Running�
 | G2 | Kueue flavor `l4`(쿼터 GPU 2, TAS zone→hostname), Pod 2 × L4 1 Job 2개 | 첫 Job이 노드 2대에 하나씩 배치되어 서로 다른 GPU UUID(Universally Unique Identifier)로 실행. 두 번째 Job은 쿼터 대기 후 첫 Job이 끝나자 admit | ✅ [로그](../results/phase3/g2-kueue-l4-gang.md) |
 | G3a | device plugin [time-slicing](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-sharing.html)(replicas 4) | 노드 allocatable 1 → 4. `nvidia.com/gpu: 1` Pod 4개가 **같은 GPU UUID**로 실행. 메모리와 오류 격리는 없음 | ✅ (격리 없음 주의) [로그](../results/phase3/g3-gpu-sharing.md) |
 | G3b | KAI fractional GPU([`gpu-fraction: 0.5`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/gpu-sharing)) | Pod 2개가 같은 L4에서 실행. KAI가 `kai-resource-reservation`에 reservation Pod를 띄워 GPU 1장을 잡고 나눔. 메모리 상한은 강제되지 않음 | ✅ [로그](../results/phase3/g3-gpu-sharing.md) |
-| G4 | A100 [MIG](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/)(`all-balanced`) + Kueue MIG 프로파일 쿼터 | p4d.24xlarge `InsufficientInstanceCapacity`(ap-northeast-2b, 2d, 2026-12-29 두 차례 시도) | **미검증** [준비된 매니페스트](../manifests/gpu/kueue-mig.yaml) |
+| G4 | [MIG](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/)(`all-balanced`) + Kueue MIG 프로파일 쿼터 | On-Demand p4d(2b, 2d), p5·p5en(2a), p6-b300(2c) 모두 `InsufficientInstanceCapacity`(2026-12-29). p5 Spot 1대 확보(H100 80GB x8, `mig.capable=true` 확인). 그러나 스크립트가 이전 설정의 `mig.config.state=success`를 보고 30초 만에 넘어가 MIG resource가 생기기 전에 끝남(수정 완료: MIG resource가 나타날 때까지 대기). 이후 사용자 요청으로 보류 | **보류** [스크립트](../scripts/phase3-g4-mig.sh) [용량 확인 방법](gpu-capacity-check.md) |
 
 > [!NOTE]
 > Kueue는 GPU를 나누지 않습니다. time-slicing이나 MIG로 나뉜 resource(`nvidia.com/gpu` 복제본, `nvidia.com/mig-1g.5gb` 등)를 **쿼터로 세기만** 합니다. 소수 단위 요청(0.5장)을 스케줄러가 직접 다루는 것은 이 저장소에서 비교한 것 중 KAI뿐입니다.
@@ -191,7 +193,7 @@ KWOK 가짜 노드 192대(노드당 GPU 8장, H100 flavor 128대 / A100 flavor 6
 | L1 | Kueue. Workload 2,000개 일괄 제출, `waitForPodsReady.blockAdmission: true` | 600초 동안 54개만 admit(p50 328초). blockAdmission은 앞 Workload의 Pod가 모두 Ready될 때까지 **다음 admission을 막으므로** 사실상 한 번에 하나씩 처리 | ❌ 대규모에서는 쓰면 안 됨 [로그](../results/phase4-kwok/l1-bulk-submit-blockadmission.md) |
 | L1 | Kueue. 같은 제출, `blockAdmission: false` | 60초에 238개 admit(초당 4.0개), GPU 쿼터 1,416 / 1,536 사용. 600초에 1,969개(p50 217초, p99 577초). 선점 사유: 같은 ClusterQueue 안, Cohort reclaim, Fair Sharing | ✅ [로그](../results/phase4-kwok/l1-bulk-submit.md) |
 | L2 | Kueue. low 400개로 채운 뒤 high 150개 제출 | 30초 안에 high 137 / 150 admit, low 124개 선점. 90초에 150 / 150 | ✅ [로그](../results/phase4-kwok/l2-preemption-storm.md) |
-| L4 | Kueue TAS. `required: rack` Job 300개(rack = 노드 4대 = GPU 32장) | 60초에 265개 admit(초당 4.4개, p50 13초). Pod 8개(GPU 64장) Job은 rack 하나에 안 들어가므로 Pending이 맞음. **265개 중 1개가 rack 두 개에 걸쳐 배치됨**(원인 미확인) | ⚠️ [로그](../results/phase4-kwok/l4-tas-at-scale.md) |
+| L4 | Kueue TAS. `required: rack` Job 300개(rack = 노드 4대 = GPU 32장) | 60초에 265개 admit(초당 4.4개, p50 13초). Pod 8개(GPU 64장) Job은 rack 하나에 안 들어가므로 Pending이 맞음. 1회차에 1개, 재현에서 2개 Job이 rack 두 개에 걸쳐 있었음. **원인은 KWOK 가짜 Pod가 몇 초 만에 끝나는 것**이었음: 두 Job 모두 Pod 하나가 첫 admission 직후 `Succeeded`로 끝난 뒤 Workload가 선점(Fair Sharing, Cohort reclaim)되고 다시 admit됐음. 이미 끝난 Pod는 Job의 완료 수에 남고, 나머지 Pod만 새 topology(다른 rack)에 배치됨. 현재 admission의 topologyAssignment는 rack 하나였음 | ✅ TAS 위반 아님(KWOK 인공물). 실제 학습에서는 Pod가 개별로 먼저 끝나는 일이 드묾 [1회차](../results/phase4-kwok/l4-tas-at-scale-run1.md) [재현과 분석](../results/phase4-kwok/l4-tas-at-scale.md) |
 | L5 | 같은 Workload 2,000개를 Kueue / KAI / Volcano로 각각 제출 | 아래 표 | 아래 표 |
 
 L5: Job 생성 → Job의 Pod 전부 bind(`spec.nodeName`)까지 걸린 시간입니다. "완료됐지만 Pod 기록 없음"은 측정 시점에 Pod가 이미 지워져 시간을 잴 수 없었던 Job입니다.

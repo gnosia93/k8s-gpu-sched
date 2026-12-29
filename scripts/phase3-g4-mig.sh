@@ -54,14 +54,16 @@ echo
 t0=$(date +%s)
 kubectl label node "$NODE" nvidia.com/mig.config="$PROFILE" --overwrite >/dev/null
 echo "label nvidia.com/mig.config=$PROFILE 적용 ($(date -u +%T))"
+# 주의: label을 바꾸기 직전 state가 이미 success(이전 설정)일 수 있다. state만 보면 바로 끝난 것으로 착각한다.
+# 그래서 노드 allocatable에 nvidia.com/mig-* resource가 실제로 나타날 때까지 기다린다(최대 20분).
 st=""
 for i in $(seq 1 80); do
   st=$(kubectl get node "$NODE" -o jsonpath='{.metadata.labels.nvidia\.com/mig\.config\.state}')
-  [[ "$st" == "success" ]] && break
   [[ "$st" == "failed" ]] && { echo "MIG 설정 실패"; break; }
+  [[ "$st" == "success" && -n "$(mig_res)" ]] && break
   sleep 15
 done
-sleep 30
+sleep 20
 echo "mig.config.state=$st, 걸린 시간 $(( $(date +%s) - t0 ))초"
 echo
 echo "### MIG 분할 후"

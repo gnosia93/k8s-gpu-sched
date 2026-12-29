@@ -280,6 +280,35 @@ l2() {
   } | tee "$OUT/l2-preemption-storm.md"
 }
 
+l4_violations() {  # rack 두 개 이상에 걸친 Job의 Pod별 상태와 Workload의 topology 배정·eviction 이력
+  kubectl get pods -A -l job-name -o json > .tmp/l4-pods.json
+  kubectl get workloads -A -o json > .tmp/l4-wl.json
+  python3 - .tmp/l4-pods.json .tmp/l4-wl.json <<'PY'
+import json, sys, re
+pods = [p for p in json.load(open(sys.argv[1]))["items"] if p["metadata"]["namespace"].startswith("kwok-team") and p["spec"].get("nodeName")]
+wls = json.load(open(sys.argv[2]))["items"]
+by = {}
+for p in pods:
+    by.setdefault((p["metadata"]["namespace"], p["metadata"]["labels"]["job-name"]), []).append(p)
+rk = lambda n: re.search(r"([ha]100-b[0-9]+-r[0-9]+)", n).group(1)
+bad = {k: v for k, v in by.items() if len({rk(p["spec"]["nodeName"]) for p in v}) > 1}
+print(f"\n### rack 위반 Job 상세 ({len(bad)}개)\n")
+for (ns, job), ps in sorted(bad.items()):
+    print(f"#### {ns}/{job}\n\n| Pod | 노드 | rack | phase | 생성 | 삭제 표시 |\n|---|---|---|---|---|---|")
+    for p in sorted(ps, key=lambda p: p["metadata"]["creationTimestamp"]):
+        print(f'| {p["metadata"]["name"]} | {p["spec"]["nodeName"]} | {rk(p["spec"]["nodeName"])} | {p["status"].get("phase")} | {p["metadata"]["creationTimestamp"]} | {p["metadata"].get("deletionTimestamp", "")} |')
+    for w in wls:
+        if w["metadata"]["namespace"] == ns and any(o.get("name") == job for o in w["metadata"].get("ownerReferences", [])):
+            ta = [x.get("topologyAssignment") for x in (w.get("status", {}).get("admission") or {}).get("podSetAssignments", [])]
+            print(f"\n- Workload {w['metadata']['name']} topologyAssignment: `{json.dumps(ta)}`")
+            for c in w.get("status", {}).get("conditions", []):
+                print(f"- condition {c['type']}={c['status']} reason={c.get('reason')} at {c.get('lastTransitionTime')}: {c.get('message', '')[:160]}")
+            for e in (w.get("status", {}).get("schedulingStats", {}) or {}).get("evictions", []) or []:
+                print(f"- eviction: {e}")
+    print()
+PY
+}
+
 l4() {
   local N=${WORKLOADS:-300}
   clean
@@ -303,6 +332,7 @@ l4() {
       "pods per job distribution: \(group_by(.pods) | map("\(.[0].pods)pod=\(length)") | join(", "))"'
     kubectl get workloads -A -o json | jq -r '[.items[] | select(.metadata.namespace|startswith("kwok-team")) | select(any(.status.conditions[]?; .type=="QuotaReserved" and .status=="False" and (.message|test("topology"))))] | "pending by topology: \(length)"'
     echo '```'
+    l4_violations
   } | tee "$OUT/l4-tas-at-scale.md"
 }
 

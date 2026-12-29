@@ -250,8 +250,42 @@ k9() {  # 실행 중 우선순위 올리기: operator가 바꿀 수 있는 필�
   clean
 }
 
+k11() {  # 마감 시각 기반 우선순위 올리기 controller (BACKEND=kai: Pending Job만 높은 PriorityClass로 다시 만든다)
+  clean
+  {
+    echo "## K11. 마감 시각 기반 우선순위 올리기 controller (KAI Scheduler)"
+    echo
+    echo "PodGroup 변경은 pod-grouper가 되돌리므로(K9), controller는 **아직 Pod가 bind되지 않은 Job만** delete → create로 다시 만든다."
+    echo "B, C가 자기 몫을 채우고 A가 train(50) 2개로 32를 채운다. A가 train Job 2개를 더 제출한다(자리가 없어 Pending)."
+    echo "- a-urgent: deadline = 지금 + 5분 → build(100)로 다시 만들어져 a-1 또는 a-2를 선점해야 함"
+    echo "- a-later: deadline = 지금 + 5일 → 그대로"
+    echo "- a-1(이미 실행 중): deadline = 지금 + 5분 → 실행 중이라 다시 만들지 않아야 함"
+    echo
+    submit kai-b team-b b-1 2 8 train; submit kai-c team-c c-1 2 8 train
+    submit kai-a team-a a-1 2 8 train; submit kai-a team-a a-2 2 8 train
+    sleep 40
+    submit kai-a team-a a-urgent 2 8 train; submit kai-a team-a a-later 2 8 train
+    kubectl -n kai-a annotate job a-urgent example.com/deadline="$(date -u -d '+5 min' +%FT%TZ)" >/dev/null
+    kubectl -n kai-a annotate job a-later example.com/deadline="$(date -u -d '+5 day' +%FT%TZ)" >/dev/null
+    kubectl -n kai-a annotate job a-1 example.com/deadline="$(date -u -d '+5 min' +%FT%TZ)" >/dev/null
+    sleep 30
+    snapshot "controller 실행 전"
+    echo '```'
+    BACKEND=kai HIGH_WITHIN=600 NORMAL_WITHIN=3600 ONCE=1 ./scripts/deadline-priority-controller.sh
+    echo '```'
+    sleep 75
+    snapshot "controller 실행 75초 후: a-urgent가 build로 Running, a-later는 Pending, a-1은 그대로여야 함"
+    echo '```'
+    kubectl -n kai-a get jobs -o custom-columns=JOB:.metadata.name,PRIORITY:.spec.template.spec.priorityClassName,RECREATED:.metadata.annotations.example\.com/recreated-by
+    echo
+    kubectl get events -n kai-a --sort-by=.lastTimestamp -o custom-columns=REASON:.reason,OBJ:.involvedObject.name,MSG:.message | grep -iE "evict|preempt" | tail -6 | cut -c1-200
+    echo '```'
+  } | tee "$OUT/k11-deadline-controller.md"
+  clean
+}
+
 case "${1:-}" in
-  install|uninstall|clean|k0|k2|k3|k4|k5|n1|k9) "$1" ;;
+  install|uninstall|clean|k0|k2|k3|k4|k5|n1|k9|k11) "$1" ;;
   all) for s in k0 k2 k3 k4 k5; do "$s"; done ;;
   *) echo "usage: $0 <install|k0|k2|k3|k4|k5|all|clean|uninstall>"; exit 1 ;;
 esac

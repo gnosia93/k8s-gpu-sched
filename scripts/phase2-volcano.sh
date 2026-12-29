@@ -263,8 +263,38 @@ v9() {  # 실행 중 우선순위 올리기: PodGroup priorityClassName 변경�
   clean
 }
 
+v11() {  # 마감 시각 기반 우선순위 올리기 controller (BACKEND=volcano)
+  clean
+  {
+    echo "## V11. 마감 시각 기반 우선순위 올리기 controller (Volcano)"
+    echo
+    echo "B, C가 deserved를 채우고 A가 vc-low 2개로 32를 채운다. A가 vc-low Job 2개를 더 제출한다(자리가 없어 Pending)."
+    echo "- a-urgent: annotation example.com/deadline = 지금 + 5분"
+    echo "- a-later: annotation example.com/deadline = 지금 + 5일"
+    echo "controller(BACKEND=volcano, HIGH_WITHIN=600초)가 a-urgent의 PodGroup만 vc-high로 올려야 하고, 그 결과 a-1 또는 a-2가 선점되어야 한다."
+    echo
+    BACKOFF_LIMIT=6 submit vc-b team-b b-1 2 8 vc-normal; BACKOFF_LIMIT=6 submit vc-c team-c c-1 2 8 vc-normal
+    BACKOFF_LIMIT=6 submit vc-a team-a a-1 2 8 vc-low; BACKOFF_LIMIT=6 submit vc-a team-a a-2 2 8 vc-low
+    sleep 40
+    BACKOFF_LIMIT=6 submit vc-a team-a a-urgent 2 8 vc-low; BACKOFF_LIMIT=6 submit vc-a team-a a-later 2 8 vc-low
+    kubectl -n vc-a annotate job a-urgent example.com/deadline="$(date -u -d '+5 min' +%FT%TZ)" >/dev/null
+    kubectl -n vc-a annotate job a-later example.com/deadline="$(date -u -d '+5 day' +%FT%TZ)" >/dev/null
+    sleep 30
+    snapshot "controller 실행 전"
+    echo '```'
+    BACKEND=volcano HIGH_WITHIN=600 NORMAL_WITHIN=3600 ONCE=1 ./scripts/deadline-priority-controller.sh
+    echo '```'
+    sleep 75
+    snapshot "controller 실행 75초 후: a-urgent가 vc-high로 Running, a-later는 vc-low로 Pending이어야 함"
+    echo '```'
+    kubectl get events -n vc-a --sort-by=.lastTimestamp -o custom-columns=REASON:.reason,OBJ:.involvedObject.name,MSG:.message | grep -iE "evict|preempt" | tail -6 | cut -c1-200
+    echo '```'
+  } | tee "$OUT/v11-deadline-controller.md"
+  clean
+}
+
 case "${1:-}" in
-  install|uninstall|clean|v0|v2|v3|v4|v5|n1|v9) "$1" ;;
+  install|uninstall|clean|v0|v2|v3|v4|v5|n1|v9|v11) "$1" ;;
   all) for s in v0 v2 v3 v4 v5; do "$s"; done ;;
   *) echo "usage: $0 <install|v0|v2|v3|v4|v5|all|clean|uninstall>"; exit 1 ;;
 esac
