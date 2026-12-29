@@ -1,0 +1,89 @@
+# 테스트 계획
+
+## 1. 클러스터 구성
+
+Amazon EKS `k8s-gpu-sched`, Kubernetes 1.35, ap-northeast-2. 정의: [infra/cluster.yaml](../infra/cluster.yaml)
+
+| 노드 그룹 | 인스턴스 | 대수 | 용도 |
+|---|---|---|---|
+| `system` | m5.xlarge | 2 | Kueue, Volcano, KAI Scheduler, KWOK controller, Prometheus |
+| `fake-gpu` | m5.xlarge | 8 | 노드마다 `nvidia.com/gpu: 8` patch (GPU 64장). block 2 × rack 2 × 노드 2 label |
+| `gpu-l4` | g6.xlarge (L4 × 1) | 0 → 2 | device plugin, 실제 GPU 할당, 2노드 GPU gang, time-slicing |
+| `gpu-a100` | p4d.24xlarge (A100 40GB × 8) | 0 → 1 | MIG |
+| KWOK 가짜 노드 | 없음 | 약 200 | H100×8 128대 + A100×8 64대 (GPU 약 1,536장), 4 block × 8 rack |
+
+> [!NOTE]
+> **가짜 GPU 노드**: 일반 CPU 노드의 `status.capacity`에 `nvidia.com/gpu`를 직접 넣은 노드입니다. 스케줄러는 숫자만 보기 때문에 쿼터, 선점, gang 동작을 확인할 수 있습니다. 실제 GPU 연산은 할 수 없습니다. 스크립트: [scripts/patch-fake-gpu.sh](../scripts/patch-fake-gpu.sh)
+
+> [!NOTE]
+> **KWOK**: 실제 서버 없이 가짜 Node와 Pod를 만드는 도구입니다. 컨테이너는 실행되지 않지만, 노드 수백 대 규모의 스케줄링을 EC2 비용 없이 테스트할 수 있습니다.
+
+Kueue, Volcano, KAI Scheduler가 같은 노드의 자원을 두고 경쟁하지 않도록 단계별로 하나씩 켜고 테스트합니다.
+
+## 2. 사용 버전 (각 프로젝트의 최신 stable release, 2026-12-29 기준)
+
+| 프로젝트 | 버전 |
+|---|---|
+| Kueue | v0.21.2 |
+| Volcano | v1.16.1 |
+| KAI Scheduler | v0.22.0 |
+| scheduler-plugins (Coscheduling) | v0.36.8 |
+| KWOK | v0.8.0 |
+| NVIDIA GPU Operator | v26.7.3 |
+| NVIDIA device plugin | v0.20.2 |
+
+## 3. 시나리오
+
+테스트용 Job은 [scripts/gen-dist-job.sh](../scripts/gen-dist-job.sh)로 만듭니다. 각 Pod는 torchrun처럼 모든 peer가 뜰 때까지 기다린 뒤(rendezvous) 정해진 시간 동안 실행됩니다. 그래서 일부 Pod만 뜨면 Job이 진행되지 않는 분산 학습의 특성을 재현합니다.
+
+### Phase 0. 기준선 (기본 kube-scheduler)
+| ID | 시나리오 | 확인할 내용 |
+|---|---|---|
+| S0 | GPU 64장 환경에 Pod 5개 × GPU 8 (40장) Job 2개 동시 제출 | 두 Job이 GPU를 나눠 가진 채 멈추는 deadlock |
+
+### Phase 1. Kueue (`fake-gpu` 노드)
+| ID | 시나리오 | 확인할 내용 |
+|---|---|---|
+| S1 | ClusterQueue/LocalQueue 쿼터 | 쿼터를 넘는 Job이 대기하는지 |
+| S2 | WorkloadPriorityClass, preemption | 높은 우선순위 Job이 낮은 우선순위 Job을 선점하는지 |
+| S3 | Cohort borrowing/lending, reclaim | 빌려 쓴 쿼터를 원래 주인이 회수하는지 |
+| S4 | Fair Sharing | 경쟁 상황의 팀별 GPU 배분 비율 |
+| S5 | all-or-nothing, waitForPodsReady | S0 deadlock이 해결되는지, timeout 후 requeue |
+| S6 | TAS | rack/block `required`, `preferred` 배치 결과 |
+
+### Phase 2. gang scheduler 비교 (`fake-gpu` 노드)
+S0, S2, S5를 Volcano, KAI Scheduler, Coscheduling 플러그인으로 실행하고 gang 보장, 선점 방식, 큐 계층, 설정 복잡도를 비교합니다.
+
+### Phase 3. 실제 GPU
+| ID | 시나리오 | 노드 |
+|---|---|---|
+| G1 | GPU Operator 설치, Pod에서 `nvidia-smi` | g6.xlarge |
+| G2 | Kueue `l4` flavor admission, 2노드 GPU gang Job | g6.xlarge × 2 |
+| G3 | time-slicing, KAI Scheduler GPU sharing | g6.xlarge |
+| G4 | MIG 분할과 MIG 자원 스케줄링 | p4d.24xlarge |
+
+> [!WARNING]
+> p4d.24xlarge는 시간당 약 $30.41(ap-northeast-2 On-Demand)입니다. G4를 할 때만 켜고 끝나면 바로 0대로 줄입니다.
+
+### Phase 4. 대규모 (KWOK)
+| ID | 시나리오 | 측정 항목 |
+|---|---|---|
+| L1 | 팀 20개, Workload 약 2,000개 일괄 제출 | admission 처리량, admit까지 걸린 시간 p50/p99 |
+| L2 | 우선순위가 섞인 상태에서 대량 선점 | 선점 횟수, 안정화 시간 |
+| L3 | Fair Sharing 장시간 실행 | 팀별 GPU 사용량 분포 |
+| L4 | 대규모 TAS (4 block × 8 rack) | 토폴로지 조건을 지킨 비율, 배치 지연 |
+| L5 | L1, L4를 Kueue / Volcano / KAI Scheduler로 실행 | 스케줄러별 처리량과 지연 |
+
+### Phase 5. 정리
+- 고객 정책 지원표: [policy-support.md](policy-support.md)
+- README 갱신
+
+## 4. 비용 (ap-northeast-2 On-Demand)
+
+| 상태 | 시간당 |
+|---|---|
+| 기본 (컨트롤 플레인 + m5.xlarge 10대 + NAT gateway) | 약 $2.6 |
+| g6.xlarge 2대 추가 | 약 $4.6 |
+| p4d.24xlarge 1대 추가 | 약 $33 |
+
+테스트가 끝나면 `eksctl delete cluster -f infra/cluster.yaml`로 삭제합니다.
