@@ -79,10 +79,10 @@ Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang s
 | | 과거 사용량 반영 | ➖ Admission Fair Sharing | - | ➖ time-based fairshare | - |
 | 우선순위 | 팀 내 우선순위 선점 | ✅ WorkloadPriorityClass + `withinClusterQueue` | S2 | ✅ PriorityClass | K2 (gang 전체 evict) |
 | | 다른 팀의 낮은 우선순위 선점 | ⚠️ 빌려 쓰는 중일 때만 (`borrowWithinCohort`, `maxPriorityThreshold`) | 설정만 | ⚠️ reclaim과 queue 우선순위로 일부 | - |
-| | 실행 중 우선순위 변경 | 🧪 Job label 변경 | S9 | ❌ 확인된 방법 없음 | - |
+| | 실행 중 우선순위 변경 | ✅ Job label 변경 | S9 | ❌ 확인된 방법 없음 | - |
 | | 선점 금지 대상 | ⚠️ 우선순위로만 구분 | - | ✅ PriorityClass 100 이상은 선점 불가 | 문서 |
-| 선점 제어 | 최소 실행 시간 보장 | 🧪 alpha PreemptionConfig `timeConstraints.execution` | S10 | ✅ `preemptMinRuntime`, `reclaimMinRuntime` | ➖ |
-| | 선점 빈도 제한 | 🧪 alpha PreemptionLimit | S10 | ❌ | - |
+| 선점 제어 | 최소 실행 시간 보장 | ✅ alpha PreemptionConfig `timeConstraints.execution` | S10a | ✅ `preemptMinRuntime`, `reclaimMinRuntime` | ➖ |
+| | 선점 빈도 제한 | ✅ alpha PreemptionLimit | S10b | ❌ | - |
 | gang | all-or-nothing | ✅ Job 단위 admission (Pod는 kube-scheduler가 bind) | S5a | ✅ Pod 단위 gang (PodGroup minMember) | K5 |
 | | 노드가 모자랄 때 | ✅ TAS flavor는 admission 거부. TAS가 없으면 ⚠️ timeout까지 GPU 유휴 | S5b, S5c | ✅ bind하지 않음 | K5 |
 | | 다른 스케줄러 Pod와 경합 | ❌ gang이 깨짐. VAP로 막아야 함 | S7, S7b | ➖ 자체 스케줄러지만 default-scheduler Pod와 같은 노드를 쓰면 경합 가능 | - |
@@ -99,7 +99,7 @@ Kueue, Volcano, KAI Scheduler 같은 오픈소스로 **큐, 우선순위, gang s
 > [!IMPORTANT]
 > **요약**
 > - **Kueue 단독**: 쿼터, 빌려주기와 회수, Fair Sharing, 우선순위 선점, TAS, 노드 장애 대응은 **설정만으로 동작함을 확인**했습니다(S1~S8). 다만 두 가지를 같이 해야 합니다. GPU flavor에 TAS를 켜고, ValidatingAdmissionPolicy로 Kueue를 거치지 않는 GPU Pod를 막아야 합니다. 남는 약점은 다음과 같습니다.
->   - 선점 보호(최소 실행 시간 보장, 선점 빈도 제한)는 아직 alpha입니다.
+>   - 선점 보호(최소 실행 시간 보장, 선점 빈도 제한)는 alpha 기능으로 동작을 확인했습니다(S10). 다만 API가 바뀔 수 있습니다.
 >   - 큰 Job의 자리를 예약하지 않아 큰 Job이 계속 밀릴 수 있습니다.
 >   - GPU 분할을 직접 하지 않습니다.
 > - **KAI 단독**: 쿼터, 빌려주기와 회수, 공정 분배, Pod 단위 gang, GPU 분할(fractional)을 확인했습니다(K0~K5, G3). Kueue에 없는 **최소 실행 시간 보장**과 **선점 불가 PriorityClass**를 기본으로 제공합니다. 하지만 다음은 제공하지 않습니다.

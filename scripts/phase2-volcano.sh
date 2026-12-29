@@ -205,8 +205,37 @@ v5() {  # 실제 노드 부족: Pod 단위 gang
   clean
 }
 
+n1() {  # 실행 중 노드 장애 (Kueue S8과 같은 절차)
+  clean
+  {
+    echo "## N1. 실행 중 노드 장애 (drain) - Volcano"
+    echo
+    echo "Pod 8 x GPU 8 Job(backoffLimit 6, gang minMember 8)이 Running일 때 노드 1대를 drain한다. 대체 Pod는 놓을 자리가 없다."
+    echo "Kueue(S8)는 Workload 전체를 evict하고 노드가 복구될 때까지 재admission을 보류했다. 여기서는 남은 Pod 7개가 GPU를 붙잡고 있는지 본다."
+    echo
+    BACKOFF_LIMIT=6 submit vc-a team-a big-1 8 8 vc-normal 900
+    sleep 40
+    snapshot "drain 전"
+    victim=$(kubectl -n vc-a get pods -l job-name=big-1 -o jsonpath='{.items[0].spec.nodeName}')
+    [[ -z "$victim" ]] && { echo "Running Pod 없음, 중단"; return; }
+    echo "drain: $victim ($(date -u +%T))"
+    kubectl drain "$victim" --ignore-daemonsets --delete-emptydir-data --force --grace-period=1 --pod-selector=job-name=big-1 >/dev/null 2>&1 || true
+    sleep 30
+    snapshot "drain 30s 후"
+    sleep 60
+    snapshot "drain 90s 후: 남은 Pod가 GPU를 계속 붙잡고 있는가"
+    echo '```'
+    kubectl -n vc-a get events --sort-by=.lastTimestamp -o custom-columns=REASON:.reason,OBJ:.involvedObject.name,MSG:.message | grep -v -E "Pulled|Created|Started|Scheduled" | tail -8 | cut -c1-220
+    echo '```'
+    kubectl uncordon "$victim" >/dev/null && echo "uncordon: $victim ($(date -u +%T))"
+    sleep 60
+    snapshot "uncordon 60s 후"
+  } | tee "$OUT/n1-node-failure.md"
+  clean
+}
+
 case "${1:-}" in
-  install|uninstall|clean|v0|v2|v3|v4|v5) "$1" ;;
+  install|uninstall|clean|v0|v2|v3|v4|v5|n1) "$1" ;;
   all) for s in v0 v2 v3 v4 v5; do "$s"; done ;;
   *) echo "usage: $0 <install|v0|v2|v3|v4|v5|all|clean|uninstall>"; exit 1 ;;
 esac
