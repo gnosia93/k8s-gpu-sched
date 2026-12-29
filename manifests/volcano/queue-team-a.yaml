@@ -1,0 +1,15 @@
+# team-a: 보장 32 GPU (deserved), 남는 GPU는 최대 64까지 빌려 씀 (capability), 빌려 준 것은 회수 가능 (reclaimable)
+apiVersion: scheduling.volcano.sh/v1beta1
+kind: Queue
+metadata:
+  name: team-a
+spec:
+  reclaimable: true
+  deserved:
+    cpu: "8"
+    memory: 8Gi
+    nvidia.com/gpu: "32"
+  capability:
+    cpu: "32"
+    memory: 32Gi
+    nvidia.com/gpu: "64"

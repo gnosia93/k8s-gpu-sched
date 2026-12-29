@@ -10,11 +10,11 @@ cd "$(dirname "$0")/.."
 OUT=results/phase1
 mkdir -p "$OUT"
 
-TEAMS="team-a team-b team-c"
+TEAMS="team-a team-b team-c team-x"
 
 clean() {
   for ns in $TEAMS; do
-    kubectl -n "$ns" delete job,svc -l app.kubernetes.io/part-of=gpu-sched-test --ignore-not-found --wait=true >/dev/null
+    kubectl -n "$ns" delete job,svc -l app.kubernetes.io/part-of=gpu-sched-test --ignore-not-found --wait=true >/dev/null 2>&1 || true
   done
   # Pod가 완전히 사라질 때까지 대기
   for ns in $TEAMS; do
@@ -193,7 +193,7 @@ s6() {  # Topology-Aware Scheduling
     echo "- tas-rack-req: Pod 2 x GPU 8, required=rack (rack 하나 = 노드 2대 = 16 GPU에 맞음)"
     echo "- tas-block-req: Pod 4 x GPU 8, required=block (block 하나 = 노드 4대 = 32 GPU)"
     echo "- tas-rack-req-big: Pod 3 x GPU 8, required=rack (24 GPU는 rack 하나에 안 들어감 → Pending이어야 함)"
-    echo "- tas-rack-pref: Pod 3 x GPU 8, preferred=rack (rack 하나에 안 들어가면 가까운 곳에 나눠 배치)"
+    echo "- tas-rack-pref: Pod 2 x GPU 8, preferred=rack (rack 하나에 들어감. preferred가 rack을 넘는 경우는 S6b)"
     echo
     submit team-a tas-rack-req 2 8 high 600 TAS_REQUIRED=topology.example.com/rack
     submit team-b tas-rack-req-big 3 8 high 600 TAS_REQUIRED=topology.example.com/rack
@@ -213,9 +213,68 @@ s6() {  # Topology-Aware Scheduling
   } | tee "$OUT/s6-tas.md"
 }
 
+print_placement() {
+  declare -A blk rck
+  while read -r n b r; do blk[$n]=$b; rck[$n]=$r; done < <(node_topology)
+  echo '```'
+  kubectl get pods -A -l job-name -o json | jq -r '.items[] | "\(.metadata.namespace)/\(.metadata.name) \(.status.phase) \(.spec.nodeName // "-")"' |
+    while read -r p ph n; do echo "$p $ph $n ${blk[$n]:--} ${rck[$n]:--}"; done | sort | column -t
+  echo '```'
+}
+
+s5c() {  # TAS가 없는 flavor에서 waitForPodsReady
+  clean
+  kubectl apply -f manifests/kueue/03-notas.yaml >/dev/null
+  {
+    echo "### S5c. TAS가 없는 flavor에서 waitForPodsReady (timeout=2m)"
+    echo
+    echo "S5b에서는 TAS가 실제 노드 용량을 보고 admission을 막아서 waitForPodsReady까지 가지 않았다."
+    echo "TAS가 없는 flavor(fake-gpu-notas)와 cohort 밖 ClusterQueue(cq-notas, GPU 64)로 같은 상황을 만든다."
+    echo
+    victim=$(kubectl get nodes -l role=fake-gpu -o name | head -1)
+    kubectl cordon "$victim" >/dev/null && echo "cordon: $victim (실제 GPU 56, 쿼터 64)"
+    echo
+    env NAME=big-1 NS=team-x QUEUE=lq-notas PRIORITY=normal REPLICAS=8 GPU=8 DURATION=600 ./scripts/gen-dist-job.sh | kubectl create -f - >/dev/null
+    echo "$(date -u +%T) submitted team-x/big-1 replicas=8 gpu/pod=8"
+    sleep 60
+    snapshot "60s 후: Admitted, Pod 7개 Running + 1개 Pending이어야 함"
+    print_placement
+    sleep 100
+    snapshot "160s 후: timeout(2m) 후 Evicted(PodsReadyTimeout), Pod 삭제, 재대기해야 함"
+    print_placement
+    echo
+    echo "Workload 이벤트:"
+    echo '```'
+    kubectl get events -n team-x --field-selector involvedObject.kind=Workload --sort-by=.lastTimestamp -o custom-columns=REASON:.reason,MSG:.message | tail -8
+    echo '```'
+    kubectl -n team-x get workloads -o json | jq -r '.items[].status.requeueState // {} | "requeueState: count=\(.count // "-") requeueAt=\(.requeueAt // "-")"'
+    kubectl uncordon "$victim" >/dev/null && echo "uncordon: $victim"
+  } | tee "$OUT/s5c-wait-for-pods-ready.md"
+  clean
+  kubectl delete -f manifests/kueue/03-notas.yaml --ignore-not-found >/dev/null
+}
+
+s6b() {  # preferred가 rack 하나를 넘는 경우
+  clean
+  {
+    echo "## S6b. TAS preferred=rack, rack 하나(16 GPU)를 넘는 Job"
+    echo
+    echo "- tas-pref-3: Pod 3 x GPU 8 = 24 GPU, preferred=rack. rack 하나에 안 들어가므로 같은 block 안의 rack 2개에 나눠야 함"
+    echo "- tas-pref-5: Pod 5 x GPU 8 = 40 GPU, preferred=rack. block 하나(32 GPU)도 넘으므로 block 2개에 걸쳐야 함 (남은 GPU 40)"
+    echo
+    submit team-a tas-pref-3 3 8 normal 600 TAS_PREFERRED=topology.example.com/rack
+    sleep 20
+    submit team-b tas-pref-5 5 8 normal 600 TAS_PREFERRED=topology.example.com/rack
+    sleep 60
+    snapshot "60s 후"
+    print_placement
+  } | tee "$OUT/s6b-tas-preferred.md"
+  clean
+}
+
 case "${1:-}" in
-  s1|s2|s3|s4|s5|s6) "$1" ;;
-  all) for s in s1 s2 s3 s4 s5 s6; do "$s"; done; clean ;;
+  s1|s2|s3|s4|s5|s5c|s6|s6b) "$1" ;;
+  all) for s in s1 s2 s3 s4 s5 s5c s6 s6b; do "$s"; done; clean ;;
   clean) clean ;;
-  *) echo "usage: $0 <s1..s6|all|clean>"; exit 1 ;;
+  *) echo "usage: $0 <s1..s6|s5c|s6b|all|clean>"; exit 1 ;;
 esac
