@@ -153,13 +153,13 @@ S8과 같은 절차입니다. Pod 8 × GPU 8 Job(`backoffLimit: 6`)이 Running�
 | Kueue, TAS 없는 flavor (배치는 kube-scheduler 기본 점수) | **0대** | 1, 0, 6, 0, 7, 2, 0, 0 | **0/2 Running** (빈 GPU 16장이 흩어짐) | ❌ [로그](../results/f1-fragmentation/f1-kueue-notas.md) |
 | Kueue + TAS flavor | **2대** | 0, 0, 0, 0, 0, 0, 8, 8 | **2/2 Running** | ✅ [로그](../results/f1-fragmentation/f1-kueue-tas.md) |
 | Volcano ([`binpack`](https://volcano.sh/en/docs/plugins/) 플러그인 기본 인자) | **0대** | 0, 6, 0, 0, 0, 7, 0, 3 | **0/2 Running** | ❌ [로그](../results/f1-fragmentation/f1-volcano.md) |
-| Volcano (`binpack.resources: nvidia.com/gpu`) | 🧪 재측정 예정 | | | [설정](../manifests/volcano/values-binpack-gpu.yaml) |
+| Volcano (`binpack.resources: nvidia.com/gpu`, `nodeorder` 분산 점수 0) | **2대** | 8, 0, 0, 0, 0, 0, 8, 0 | **2/2 Running** | ✅ [로그](../results/f1-fragmentation/f1-volcano-binpack-gpu.md) [설정](../manifests/volcano/values-binpack-gpu.yaml) |
 | KAI Scheduler (기본 설정) | **2대** | 0, 0, 0, 0, 0, 0, 8, 8 | **2/2 Running** | ✅ [로그](../results/f1-fragmentation/f1-kai.md) |
 
 **Fragmentation 정리**
 - **Kueue TAS와 KAI는 기본 설정만으로 GPU를 모아 배치했습니다.** Kueue TAS는 Pod 배치(노드 선택)를 Kueue가 직접 정하기 때문에, TAS가 없는 flavor와 결과가 완전히 달랐습니다.
 - **TAS 없이 kube-scheduler에 배치를 맡기면** 기본 점수(`LeastAllocated`)가 Pod를 분산시킵니다. 그래서 빈 GPU 16장이 있어도 8장짜리 Pod가 들어가지 못했습니다. kube-scheduler의 `NodeResourcesFit` 점수 전략을 [`MostAllocated`](https://kubernetes.io/docs/concepts/scheduling-eviction/resource-bin-packing/)로 바꾸는 방법도 있습니다. 하지만 EKS에서는 kube-scheduler 설정을 바꿀 수 없어 별도 scheduler profile을 배포해야 합니다.
-- **Volcano의 `binpack`은 기본 인자에 GPU가 없습니다.** 그래서 GPU 기준으로는 모아 주지 않았습니다. GPU를 `binpack.resources`에 넣은 설정으로 다시 측정합니다.
+- **Volcano의 `binpack`은 기본 인자에 GPU가 없습니다.** 그래서 기본 설정으로는 GPU를 모아 주지 않았습니다. `binpack.resources`에 `nvidia.com/gpu`를 넣고 `nodeorder`의 `leastrequested`(분산 점수)를 0으로 바꾸자 Kueue TAS, KAI와 같은 결과가 나왔습니다. Volcano를 GPU 클러스터에 쓸 때는 이 설정이 필요합니다.
 
 ### Phase 3. 실제 GPU (g6.xlarge, NVIDIA L4 × 1, 2대)
 
