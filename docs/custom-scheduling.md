@@ -19,7 +19,7 @@ API 이름과 시그니처는 각 프로젝트의 해당 release tag 소스에�
 |---|---|---|---|---|
 | 대기열 정렬 | ClusterQueue `queueingStrategy`: `BestEffortFIFO`(기본, 앞 Workload가 안 들어가면 뒤를 먼저) / `StrictFIFO`. 우선순위가 첫째 기준, 같으면 생성 시각 | tier 순서대로 plugin의 JobOrderFn을 물어 처음 나온 결과로 정렬(기본: `priority` → `gang` → `drf`…). 모두 같으면 생성 시각 | plugin priority 순서대로 JobOrderFn(기본: `priority` plugin 1700). 모두 같으면 생성 시각 | `PrioritySort`(Pod priority → 시각). QueueSort plugin은 하나만 가능 |
 | 우선순위 단위 | [WorkloadPriorityClass](https://kueue.sigs.k8s.io/docs/concepts/workload_priority_class/)(Pod priority와 분리) | Kubernetes PriorityClass(PodGroup `priorityClassName`) | Kubernetes PriorityClass. 기본 4개: train 50, build-preemptible 75, build 100, inference 125. **100 이상은 선점당하지 않음(non-preemptible), 쿼터 안에서만 실행** | Pod PriorityClass |
-| 실행 중 우선순위 변경 | ✅ label `kueue.x-k8s.io/priority-class` 변경 반영(S9) | ✅ PodGroup `priorityClassName` 변경 유지(V9) | ❌ PodGroup 변경을 pod-grouper가 되돌림(K9) | ❌ Pod `spec.priority`는 생성 후 변경 불가 |
+| 실행 중 우선순위 변경 | ✅ label `kueue.x-k8s.io/priority-class` 변경 반영([S9](test-scenarios.md#s9)) | ✅ PodGroup `priorityClassName` 변경 유지([V9](test-scenarios.md#v9)) | ❌ PodGroup 변경을 pod-grouper가 되돌림([K9](test-scenarios.md#k9)) | ❌ Pod `spec.priority`는 생성 후 변경 불가 |
 | 우선순위에 숫자 더하기 | 🧪 Workload `spec.priorityBoost`(feature gate `PriorityBoost`) | ❌ | ❌ | ❌ |
 | 대기 시간이 길면 앞당기기 | ❌ | ✅ `sla` plugin(`sla-waiting-time`) | ❌ (미확인) | ❌ |
 
@@ -27,32 +27,32 @@ API 이름과 시그니처는 각 프로젝트의 해당 release tag 소스에�
 
 | 정책 | Kueue | Volcano | KAI Scheduler | kube-scheduler |
 |---|---|---|---|---|
-| 팀별 쿼터 | ✅ ClusterQueue `nominalQuota`(S1) | ✅ Queue `deserved`/`capability`(`proportion` 또는 `capacity` plugin)(V0) | ✅ Queue `resources.<gpu/cpu/memory>.quota`/`limit`(K0) | ❌ (ResourceQuota는 생성만 막음) |
+| 팀별 쿼터 | ✅ ClusterQueue `nominalQuota`([S1](test-scenarios.md#s1)) | ✅ Queue `deserved`/`capability`(`proportion` 또는 `capacity` plugin)([V0](test-scenarios.md#v0)) | ✅ Queue `resources.<gpu/cpu/memory>.quota`/`limit`([K0](test-scenarios.md#k0)) | ❌ (ResourceQuota는 생성만 막음) |
 | 계층형 쿼터 | ✅ Cohort 트리 | ✅ `capacity` plugin `enableHierarchy` | ✅ Queue `parentQueue` | ❌ |
-| 빌려주기·회수 | ✅ Cohort `borrowingLimit`/`lendingLimit`, `reclaimWithinCohort`(S3) | ✅ `reclaim` action + Queue `reclaimable`(V3). **기본 설정에는 reclaim action이 꺼져 있음** | ✅ `overQuotaWeight`, `reclaim` action(K3) | ❌ |
-| 공정 분배 | ✅ [Fair Sharing](https://kueue.sigs.k8s.io/docs/concepts/fair_sharing/)(`fairSharing.weight`)(S4), Admission Fair Sharing(사용량 기반, beta) | ✅ `drf`(Dominant Resource Fairness), `proportion` weight | ✅ deserved → over-quota를 priority와 weight로 분배. 사용량 기반 시간 공정 분배(`usageDBConfig`, Prometheus 필요) | ❌ |
+| 빌려주기·회수 | ✅ Cohort `borrowingLimit`/`lendingLimit`, `reclaimWithinCohort`([S3](test-scenarios.md#s3)) | ✅ `reclaim` action + Queue `reclaimable`([V3](test-scenarios.md#v3)). **기본 설정에는 reclaim action이 꺼져 있음** | ✅ `overQuotaWeight`, `reclaim` action([K3](test-scenarios.md#k3)) | ❌ |
+| 공정 분배 | ✅ [Fair Sharing](https://kueue.sigs.k8s.io/docs/concepts/fair_sharing/)(`fairSharing.weight`)([S4](test-scenarios.md#s4)), Admission Fair Sharing(사용량 기반, beta) | ✅ `drf`(Dominant Resource Fairness), `proportion` weight | ✅ deserved → over-quota를 priority와 weight로 분배. 사용량 기반 시간 공정 분배(`usageDBConfig`, Prometheus 필요) | ❌ |
 
 ### 1-3. 선점
 
 | 정책 | Kueue | Volcano | KAI Scheduler | kube-scheduler |
 |---|---|---|---|---|
-| 같은 큐 안 선점 | ✅ `withinClusterQueue`: `Never`/`LowerPriority`/`LowerOrNewerEqualPriority` | ⚠️ `preempt` action. **기본 설정에는 꺼져 있음.** evict가 Pod 단위(V2, V9) | ✅ `preempt` action, gang 단위(K2) | ✅ `DefaultPreemption`(Pod 단위) |
+| 같은 큐 안 선점 | ✅ `withinClusterQueue`: `Never`/`LowerPriority`/`LowerOrNewerEqualPriority` | ⚠️ `preempt` action. **기본 설정에는 꺼져 있음.** evict가 Pod 단위([V2](test-scenarios.md#v2), [V9](test-scenarios.md#v9)) | ✅ `preempt` action, gang 단위([K2](test-scenarios.md#k2)) | ✅ `DefaultPreemption`(Pod 단위) |
 | 다른 큐에서 빌려 쓴 것 회수 | ✅ `reclaimWithinCohort`: `Never`/`LowerPriority`/`Any` | ⚠️ `reclaim` action(기본 꺼짐) | ✅ `reclaim` action | ❌ |
 | 빌리면서 선점 | ✅ `borrowWithinCohort`(`maxPriorityThreshold`) | ❌ | ❌ | ❌ |
-| 최소 실행 시간 보호 | 🧪 PreemptionConfig `timeConstraints`(S10a) | ⚠️ `cdp` plugin(cooldown protection) | ✅ Queue `preemptMinRuntime`/`reclaimMinRuntime`, `minruntime` plugin | ❌ |
-| 선점 횟수 제한 | 🧪 PreemptionLimit(S10b) | ❌ | ❌ | ❌ |
+| 최소 실행 시간 보호 | 🧪 PreemptionConfig `timeConstraints`([S10a](test-scenarios.md#s10a)) | ⚠️ `cdp` plugin(cooldown protection) | ✅ Queue `preemptMinRuntime`/`reclaimMinRuntime`, `minruntime` plugin | ❌ |
+| 선점 횟수 제한 | 🧪 PreemptionLimit([S10b](test-scenarios.md#s10b)) | ❌ | ❌ | ❌ |
 | 선점 대상 규칙 직접 정의 | 🧪 [PreemptionConfig](https://kueue.sigs.k8s.io/docs/concepts/preemption/configurable_preemption/)(label, priority, 범위로 후보 지정) | ⚠️ `pdb`, `conformance`(시스템 Pod 보호) | ⚠️ annotation `kai.scheduler/preemption-delay` | ⚠️ PodDisruptionBudget 존중 |
 
 ### 1-4. gang, 배치, GPU
 
 | 정책 | Kueue | Volcano | KAI Scheduler | kube-scheduler |
 |---|---|---|---|---|
-| gang(all-or-nothing) | ✅ Job 단위 admission + `waitForPodsReady`(S5) | ✅ `gang` plugin(minAvailable)(V0) | ✅ PodGroup `minMember`(K5) | 🧪 1.35 alpha: Workload API + `GangScheduling`(feature gate `GenericWorkload`, `GangScheduling`) |
-| 토폴로지 배치(rack/block) | ✅ [TAS](https://kueue.sigs.k8s.io/docs/concepts/topology_aware_scheduling/) required/preferred/unconstrained, slice(S6) | ✅ `network-topology-aware`(HyperNode) | ✅ annotation `kai.scheduler/topology-required-placement` 등 | ⚠️ `PodTopologySpread`, affinity(gang 개념 없음) |
-| binpack / spread | ➖ 배치는 kube-scheduler나 TAS가 함 | ✅ `binpack`(GPU 지정 필요, F1), `nodeorder`, `resource-strategy-fit` | ✅ `placementStrategy.gpu`: binpack/spread(F1) | ✅ `NodeResourcesFit` `MostAllocated`/`LeastAllocated`/`RequestedToCapacityRatio` |
-| GPU 나눠 쓰기 | ⚠️ MIG·time-slicing resource를 쿼터로 세기만 함 | ✅ `deviceshare`(vGPU) | ✅ annotation `gpu-fraction`, `gpu-memory`(G3b) | ❌ |
+| gang(all-or-nothing) | ✅ Job 단위 admission + `waitForPodsReady`([S5](test-scenarios.md#s5)) | ✅ `gang` plugin(minAvailable)([V0](test-scenarios.md#v0)) | ✅ PodGroup `minMember`([K5](test-scenarios.md#k5)) | 🧪 1.35 alpha: Workload API + `GangScheduling`(feature gate `GenericWorkload`, `GangScheduling`) |
+| 토폴로지 배치(rack/block) | ✅ [TAS](https://kueue.sigs.k8s.io/docs/concepts/topology_aware_scheduling/) required/preferred/unconstrained, slice([S6](test-scenarios.md#s6)) | ✅ `network-topology-aware`(HyperNode) | ✅ annotation `kai.scheduler/topology-required-placement` 등 | ⚠️ `PodTopologySpread`, affinity(gang 개념 없음) |
+| binpack / spread | ➖ 배치는 kube-scheduler나 TAS가 함 | ✅ `binpack`(GPU 지정 필요, [F1](test-scenarios.md#f1)), `nodeorder`, `resource-strategy-fit` | ✅ `placementStrategy.gpu`: binpack/spread([F1](test-scenarios.md#f1)) | ✅ `NodeResourcesFit` `MostAllocated`/`LeastAllocated`/`RequestedToCapacityRatio` |
+| GPU 나눠 쓰기 | ⚠️ MIG·time-slicing resource를 쿼터로 세기만 함 | ✅ `deviceshare`(vGPU) | ✅ annotation `gpu-fraction`, `gpu-memory`([G3b](test-scenarios.md#g3b)) | ❌ |
 | NUMA 인지 | ❌ | ✅ `numa-aware` | ✅ `numa` plugin(기본 목록에는 없음) | ⚠️ kubelet Topology Manager |
-| 노드 장애 시 gang 재시작 | ✅ Workload 전체 evict 후 재admit(S8) | ⚠️ 남은 Pod가 GPU를 쥐고 기다림(N1) | ⚠️ 남은 Pod evict, batch Job은 실패(N1) | ❌ |
+| 노드 장애 시 gang 재시작 | ✅ Workload 전체 evict 후 재admit([S8](test-scenarios.md#s8)) | ⚠️ 남은 Pod가 GPU를 쥐고 기다림([N1](test-scenarios.md#n1)) | ⚠️ 남은 Pod evict, batch Job은 실패([N1](test-scenarios.md#n1)) | ❌ |
 | 클러스터 여러 개 | ✅ [MultiKueue](https://kueue.sigs.k8s.io/docs/concepts/multikueue/)(beta) | ❌ | ❌ | ❌ |
 | 노드 자동 확보와 연동 | ✅ ProvisioningRequest AdmissionCheck | ❌ | ❌ | ❌ |
 
@@ -86,9 +86,9 @@ controller는 남은 시간이 24시간 이하면 high, 72시간 이하면 norma
 
 | BACKEND | 바꾸는 것 | 결과 |
 |---|---|---|
-| `kueue` (Kueue 단독, Kueue + Volcano, Kueue + KAI) | Job label `kueue.x-k8s.io/priority-class` | ✅ S11: 마감 5분 남은 Job만 normal → high, 바로 같은 팀 normal Job을 선점하고 실행 |
-| `volcano` | PodGroup `spec.priorityClassName` | ⚠️ V11: 마감 5분 남은 a-urgent만 vc-low → vc-high, 75초 안에 Running. 하지만 Volcano가 a-1, a-2에서 Pod를 **하나씩만** evict해서 두 gang이 반쯤 남은 채 GPU 16장을 쥠(V9와 같음) |
-| `kai` | 변경이 되돌려지므로(K9) **아직 Pod가 하나도 bind되지 않은 Job만** 더 높은 PriorityClass로 다시 만듦(delete → create). 실행 중인 Job은 진행 상황을 잃으므로 건너뜀 | ✅ K11: Pending이던 a-urgent가 build(100)로 다시 만들어져 a-2의 Pod 2개를 **gang 단위로** 선점하고 실행. 실행 중이던 a-1(마감 있음)은 "이미 실행 중이라 다시 만들지 않음"으로 건너뜀. 선점된 a-2는 `backoffLimit: 0`이라 Job이 Failed로 끝남(N1과 같은 KAI 동작) |
+| `kueue` (Kueue 단독, Kueue + Volcano, Kueue + KAI) | Job label `kueue.x-k8s.io/priority-class` | ✅ [S11](test-scenarios.md#s11): 마감 5분 남은 Job만 normal → high, 바로 같은 팀 normal Job을 선점하고 실행 |
+| `volcano` | PodGroup `spec.priorityClassName` | ⚠️ [V11](test-scenarios.md#v11): 마감 5분 남은 a-urgent만 vc-low → vc-high, 75초 안에 Running. 하지만 Volcano가 a-1, a-2에서 Pod를 **하나씩만** evict해서 두 gang이 반쯤 남은 채 GPU 16장을 쥠([V9](test-scenarios.md#v9)와 같음) |
+| `kai` | 변경이 되돌려지므로([K9](test-scenarios.md#k9)) **아직 Pod가 하나도 bind되지 않은 Job만** 더 높은 PriorityClass로 다시 만듦(delete → create). 실행 중인 Job은 진행 상황을 잃으므로 건너뜀 | ✅ [K11](test-scenarios.md#k11): Pending이던 a-urgent가 build(100)로 다시 만들어져 a-2의 Pod 2개를 **gang 단위로** 선점하고 실행. 실행 중이던 a-1(마감 있음)은 "이미 실행 중이라 다시 만들지 않음"으로 건너뜀. 선점된 a-2는 `backoffLimit: 0`이라 Job이 Failed로 끝남([N1](test-scenarios.md#n1)과 같은 KAI 동작) |
 
 ```bash
 BACKEND=kueue   HIGH_WITHIN=86400 NORMAL_WITHIN=259200 ./scripts/deadline-priority-controller.sh
@@ -106,9 +106,9 @@ BACKEND=kai     ./scripts/deadline-priority-controller.sh   # train / build-pree
 | 확장 | 하는 일 | 쓰임 |
 |---|---|---|
 | [AdmissionCheck](https://kueue.sigs.k8s.io/docs/concepts/admission_check/) | 쿼터를 잡은 Workload를 외부 controller가 `Ready`/`Retry`/`Rejected`로 판정. `Retry`는 evict 후 다시 대기(`requeueAfterSeconds`로 지연), `Rejected`는 비활성화. ClusterQueue `admissionChecksStrategy`로 연결 | 예산 승인, 마감 안에 끝낼 수 있는지 판단, 외부 용량 확인. **대기열 순서는 못 바꿈** |
-| WorkloadPriorityClass label 변경 | 대기 중·실행 중 Job의 우선순위 변경 | 마감 기반 승격(S11) |
+| WorkloadPriorityClass label 변경 | 대기 중·실행 중 Job의 우선순위 변경 | 마감 기반 승격([S11](test-scenarios.md#s11)) |
 | 🧪 `spec.priorityBoost` | 우선순위에 정수를 더함(음수 가능). 정렬과 선점 후보 선택에 반영 | 단계 대신 연속값으로 마감에 가까울수록 더 올리기 |
-| 🧪 [PreemptionConfig](https://kueue.sigs.k8s.io/docs/concepts/preemption/configurable_preemption/) / PreemptionLimit | 선점 후보를 label, 숫자 label 범위, 우선순위, 실행 시간으로 지정. ClusterQueue annotation `kueue.x-k8s.io/preemption-config-name`으로 연결 | 최소 실행 시간 보호(S10a), 선점 횟수 제한(S10b) |
+| 🧪 [PreemptionConfig](https://kueue.sigs.k8s.io/docs/concepts/preemption/configurable_preemption/) / PreemptionLimit | 선점 후보를 label, 숫자 label 범위, 우선순위, 실행 시간으로 지정. ClusterQueue annotation `kueue.x-k8s.io/preemption-config-name`으로 연결 | 최소 실행 시간 보호([S10a](test-scenarios.md#s10a)), 선점 횟수 제한([S10b](test-scenarios.md#s10b)) |
 
 ## 4. 방법 B: 스케줄러 안에 plugin 넣기
 
@@ -333,7 +333,7 @@ func (*Deadline) Less(a, b fwk.QueuedPodInfo) bool {
 
 ### 4-4. Kueue
 
-**in-process plugin 인터페이스가 없습니다.** `pkg/scheduler`에 plugin registry가 없습니다. 정렬 순서(우선순위 → 생성 시각)는 코드를 고치지 않는 한 바꿀 수 없습니다. 그래서 3장의 API 수준 확장(우선순위 label, priorityBoost, AdmissionCheck, PreemptionConfig)이 사실상 유일한 방법이고, 이것만으로도 "마감 가까운 Job 먼저"는 S11처럼 구현됩니다.
+**in-process plugin 인터페이스가 없습니다.** `pkg/scheduler`에 plugin registry가 없습니다. 정렬 순서(우선순위 → 생성 시각)는 코드를 고치지 않는 한 바꿀 수 없습니다. 그래서 3장의 API 수준 확장(우선순위 label, priorityBoost, AdmissionCheck, PreemptionConfig)이 사실상 유일한 방법이고, 이것만으로도 "마감 가까운 Job 먼저"는 [S11](test-scenarios.md#s11)처럼 구현됩니다.
 
 Kueue + Volcano, Kueue + KAI 조합에서는 **정렬과 선점은 Kueue가, 노드 배치는 Volcano/KAI가** 맡습니다. 그래서 우선순위 정책은 Kueue 방식(방법 A)으로, 배치 정책(binpack, 토폴로지 점수 등)이 필요할 때만 Volcano/KAI plugin(방법 B)을 씁니다.
 
@@ -341,7 +341,7 @@ Kueue + Volcano, Kueue + KAI 조합에서는 **정렬과 선점은 Kueue가, 노
 
 | 상황 | 권장 |
 |---|---|
-| 우선순위 단계만 바꾸면 되는 정책(마감, VIP 팀, 야간 배치) | **방법 A.** Kueue(S11) 또는 Volcano(V11)는 필드 변경으로 바로 됨. KAI는 Pending Job 재생성(K11) |
+| 우선순위 단계만 바꾸면 되는 정책(마감, VIP 팀, 야간 배치) | **방법 A.** Kueue([S11](test-scenarios.md#s11)) 또는 Volcano([V11](test-scenarios.md#v11))는 필드 변경으로 바로 됨. KAI는 Pending Job 재생성([K11](test-scenarios.md#k11)) |
 | 승인, 예산, 외부 조건으로 admission을 막거나 미루기 | Kueue AdmissionCheck |
 | 선점 대상을 세밀하게 정하기(최소 실행 시간, 횟수 제한, label 범위) | Kueue PreemptionConfig(alpha) 또는 KAI minruntime |
 | 정렬 함수 자체를 바꿔야 함(마감 시각 순서, 비용 함수) | **방법 B.** Volcano plugin이 가장 자연스러움(tier 구조, 기본 정책도 plugin). KAI는 fork 부담. kube-scheduler는 QueueSort 하나 제약 |

@@ -75,7 +75,7 @@ flowchart TB
 ```
 
 - Kueue는 **Pod를 노드에 bind하지 않습니다.** Job을 멈춘 상태(`suspend`)로 받아 Workload를 만들고, Job 단위로 쿼터·우선순위·선점을 판단합니다. 통과하면 Job을 풉니다. 노드 배치는 kube-scheduler(또는 Volcano, KAI)가 합니다.
-- 그래서 Kueue를 거치지 않고 만든 Pod는 Kueue가 모릅니다(S7 ❌). ValidatingAdmissionPolicy로 막아야 합니다(S7b).
+- 그래서 Kueue를 거치지 않고 만든 Pod는 Kueue가 모릅니다([S7](test-scenarios.md#s7) ❌). ValidatingAdmissionPolicy로 막아야 합니다([S7b](test-scenarios.md#s7b)).
 - 확장: in-process plugin은 없습니다. 대신 Job label 변경(우선순위), AdmissionCheck(외부 controller가 admission 판정), alpha PreemptionConfig·`priorityBoost`를 씁니다.
 
 ## 3. Volcano
@@ -104,7 +104,7 @@ flowchart TB
 
 - 스케줄러가 **Job(PodGroup) 단위로 노드까지 직접 배치**합니다(gang). 쿼터는 Queue(`deserved`/`capability`)로 판단합니다.
 - 기본 정책도 모두 plugin입니다. 확장은 plugin을 하나 더 넣는 방식입니다. 다만 공식 이미지에 `.so`를 꽂을 수 없어서 이미지를 다시 빌드합니다.
-- 선점 시 evict가 Pod 단위라 gang이 반쯤 남을 수 있습니다(V2, V9).
+- 선점 시 evict가 Pod 단위라 gang이 반쯤 남을 수 있습니다([V2](test-scenarios.md#v2), [V9](test-scenarios.md#v9)).
 
 ## 4. KAI Scheduler
 
@@ -131,8 +131,8 @@ flowchart TB
   OP -.-> PG & KS & BD & PGC
 ```
 
-- 스케줄러가 판단하고 **실제 bind는 binder가 따로** 합니다. 대규모 테스트(L5)에서 binder 기본 메모리 limit(200Mi)이 모자라 OOMKilled가 났던 이유가 이 구조입니다.
-- PodGroup은 pod-grouper가 Job에서 만듭니다. 그래서 PodGroup을 직접 고쳐도 pod-grouper가 되돌립니다(K9). 우선순위를 바꾸려면 Job을 다시 만들어야 합니다(K11).
+- 스케줄러가 판단하고 **실제 bind는 binder가 따로** 합니다. 대규모 테스트([L5](test-scenarios.md#l5))에서 binder 기본 메모리 limit(200Mi)이 모자라 OOMKilled가 났던 이유가 이 구조입니다.
+- PodGroup은 pod-grouper가 Job에서 만듭니다. 그래서 PodGroup을 직접 고쳐도 pod-grouper가 되돌립니다([K9](test-scenarios.md#k9)). 우선순위를 바꾸려면 Job을 다시 만들어야 합니다([K11](test-scenarios.md#k11)).
 - 확장: plugin 구조는 Volcano와 같습니다(kube-batch 계열). 외부 plugin을 꽂을 방법이 없어 fork하거나 직접 빌드해야 합니다.
 
 ## 5. Kueue + Volcano 조합
@@ -160,8 +160,8 @@ flowchart TB
 ```
 
 - **역할이 나뉩니다.** "누가 먼저, 얼마나"는 Kueue가 Job 단위로 결정합니다. "어느 노드에, 한꺼번에"는 Volcano가 결정합니다.
-- 선점은 Kueue가 Workload 단위로 합니다(KV3 ✅). 그래서 Volcano 단독에서 보이는 Pod 단위 evict 문제가 없습니다.
-- 한계: Kueue가 TAS 없이 admit하면 실제 노드 용량은 보지 못합니다. 노드가 모자라면 Volcano가 bind하지 않고 기다리고, 그동안 Kueue 쿼터는 timeout까지 잡혀 있습니다(KV1).
+- 선점은 Kueue가 Workload 단위로 합니다([KV3](test-scenarios.md#kv3) ✅). 그래서 Volcano 단독에서 보이는 Pod 단위 evict 문제가 없습니다.
+- 한계: Kueue가 TAS 없이 admit하면 실제 노드 용량은 보지 못합니다. 노드가 모자라면 Volcano가 bind하지 않고 기다리고, 그동안 Kueue 쿼터는 timeout까지 잡혀 있습니다([KV1](test-scenarios.md#kv1)).
 - 우선순위 확장은 Kueue 방식(label 변경 operator)을 그대로 씁니다. 배치 규칙만 Volcano plugin으로 넣습니다.
 
 ## 6. 한눈에 비교

@@ -43,12 +43,12 @@
 >
 > - 관리자는 노드 label로 계층(block → rack → hostname)을 `Topology` 객체에 정의합니다. AWS(Amazon Web Services)에서는 EC2 instance topology가 주는 `topology.k8s.aws/network-node-layer-*` label을 쓸 수 있습니다.
 > - 사용자는 Job에 **required**(반드시 같은 rack/block 안, 안 되면 대기) 또는 **preferred**(가능하면 같은 단위 안, 안 되면 가장 가까운 곳에 나눔)를 지정합니다.
-> - Kueue가 admission 단계에서 **실제 노드별 남은 GPU**를 보고 자리를 계산합니다. 그래서 노드가 부족하면 admission 자체를 막아 주는 효과도 있습니다(테스트 S5b).
+> - Kueue가 admission 단계에서 **실제 노드별 남은 GPU**를 보고 자리를 계산합니다. 그래서 노드가 부족하면 admission 자체를 막아 주는 효과도 있습니다(테스트 [S5b](test-scenarios.md#s5b)).
 
 > [!IMPORTANT]
-> **Kueue가 보는 "남은 GPU"는 쿼터 숫자입니다.** TAS가 없으면 Kueue는 ClusterQueue의 `nominalQuota`에서 이미 admit한 양을 뺀 **숫자만 보고** admit합니다. 실제 노드에 빈 GPU가 있는지는 보지 않습니다. 그래서 노드 장애나 cordon, Kueue를 거치지 않은 Pod, **단편화**(노드 8대에 1장씩 비어 있는데 Pod 하나가 8장을 요구하는 경우) 때문에 쿼터와 실제 상태가 어긋나면 admit 후 Pod 일부만 뜹니다(테스트 S5c: 쿼터 64, 실제 56인데 64장 Job을 admit).
+> **Kueue가 보는 "남은 GPU"는 쿼터 숫자입니다.** TAS가 없으면 Kueue는 ClusterQueue의 `nominalQuota`에서 이미 admit한 양을 뺀 **숫자만 보고** admit합니다. 실제 노드에 빈 GPU가 있는지는 보지 않습니다. 그래서 노드 장애나 cordon, Kueue를 거치지 않은 Pod, **단편화**(노드 8대에 1장씩 비어 있는데 Pod 하나가 8장을 요구하는 경우) 때문에 쿼터와 실제 상태가 어긋나면 admit 후 Pod 일부만 뜹니다(테스트 [S5c](test-scenarios.md#s5c): 쿼터 64, 실제 56인데 64장 Job을 admit).
 >
-> TAS의 **목적은 위치**지만, 위치를 계산하려면 노드별 빈 GPU를 알아야 하므로 **부수 효과로 실제 용량을 확인**하게 됩니다(테스트 S5b). 노드 계층이 따로 없어도 hostname 한 단계짜리 Topology로 이 효과를 얻을 수 있습니다.
+> TAS의 **목적은 위치**지만, 위치를 계산하려면 노드별 빈 GPU를 알아야 하므로 **부수 효과로 실제 용량을 확인**하게 됩니다(테스트 [S5b](test-scenarios.md#s5b)). 노드 계층이 따로 없어도 hostname 한 단계짜리 Topology로 이 효과를 얻을 수 있습니다.
 
 ### Kueue의 한계
 - **Kueue는 admission 단계만 담당합니다.** Pod를 실제 노드에 배치하는 일은 kube-scheduler가 합니다. 그래서 Pod 단위의 엄격한 gang scheduling(co-scheduling)과는 다릅니다. 예외로 TAS를 쓰면 Kueue가 Pod에 scheduling gate와 nodeSelector를 넣어서 배치에도 관여합니다.
@@ -56,10 +56,10 @@
 
   | 구성 | 평가 | 근거 |
   |---|---|---|
-  | GPU 노드를 Kueue 전용으로 두고 TAS flavor + `waitForPodsReady` | 실무적으로 충분 | S5a(deadlock 없음), S5b(노드 부족 시 admission 거부) |
-  | TAS 없이 쿼터만 사용 | 부족. 쿼터와 실제 노드가 어긋나면 timeout까지 GPU가 놀고 재시도를 반복 | S5c |
-  | Kueue를 거치지 않는 Pod가 같은 GPU 노드를 사용 | 부족. admission과 bind 사이에 다른 Pod가 자리를 차지해 gang이 깨짐(3회 중 3회). [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/)로 Kueue 밖 GPU Pod를 막으면 해결 | S7, S7b |
-  | MPI(Message Passing Interface)처럼 모든 Pod의 동시 bind가 꼭 필요한 작업 | Pod 단위 gang(Volcano, KAI, Coscheduling)이 더 확실 | V5, K5 |
+  | GPU 노드를 Kueue 전용으로 두고 TAS flavor + `waitForPodsReady` | 실무적으로 충분 | [S5a](test-scenarios.md#s5a)(deadlock 없음), [S5b](test-scenarios.md#s5b)(노드 부족 시 admission 거부) |
+  | TAS 없이 쿼터만 사용 | 부족. 쿼터와 실제 노드가 어긋나면 timeout까지 GPU가 놀고 재시도를 반복 | [S5c](test-scenarios.md#s5c) |
+  | Kueue를 거치지 않는 Pod가 같은 GPU 노드를 사용 | 부족. admission과 bind 사이에 다른 Pod가 자리를 차지해 gang이 깨짐(3회 중 3회). [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/)로 Kueue 밖 GPU Pod를 막으면 해결 | [S7](test-scenarios.md#s7), [S7b](test-scenarios.md#s7b) |
+  | MPI(Message Passing Interface)처럼 모든 Pod의 동시 bind가 꼭 필요한 작업 | Pod 단위 gang(Volcano, KAI, Coscheduling)이 더 확실 | [V5](test-scenarios.md#v5), [K5](test-scenarios.md#k5) |
 - Pod 단위 gang scheduling이 필요하면 아래 대안이 있습니다.
 - 사용량에 따라 우선순위를 동적으로 바꾸거나, 데드라인/SLA로 정렬하는 등 고객 고유의 비즈니스 규칙은 기본 기능만으로 표현하기 어려울 수 있습니다.
 
@@ -69,40 +69,40 @@
 
 | 분류 | 필요한 기능 | Kueue v0.21.2 단독 | 근거 | KAI Scheduler v0.22.0 단독 | 근거 |
 |---|---|---|---|---|---|
-| 쿼터 | 팀별 보장량 | ✅ ClusterQueue `nominalQuota` | S1 | ✅ Queue `quota` | K0 |
-| | 팀별 상한 | ✅ `borrowingLimit` (➖ 미검증) | - | ✅ Queue `limit` | K0 (`OverLimit`) |
-| | 조직/팀 계층 | ➖ 계층형 Cohort | - | ➖ Queue `parentQueue` (구성만 사용) | K0~K5 |
-| 빌려주기 | 남는 GPU를 다른 팀이 사용 | ✅ Cohort borrowing | S3 (A가 64장 사용) | ✅ over-quota | K3, K4 |
-| | 빌려준 GPU 회수 | ✅ `reclaimWithinCohort` | S3 (64→48) | ✅ reclaim | K3 (64→48) |
+| 쿼터 | 팀별 보장량 | ✅ ClusterQueue `nominalQuota` | [S1](test-scenarios.md#s1) | ✅ Queue `quota` | [K0](test-scenarios.md#k0) |
+| | 팀별 상한 | ✅ `borrowingLimit` (➖ 미검증) | - | ✅ Queue `limit` | [K0](test-scenarios.md#k0) (`OverLimit`) |
+| | 조직/팀 계층 | ➖ 계층형 Cohort | - | ➖ Queue `parentQueue` (구성만 사용) | [K0](test-scenarios.md#k0)~[K5](test-scenarios.md#k5) |
+| 빌려주기 | 남는 GPU를 다른 팀이 사용 | ✅ Cohort borrowing | [S3](test-scenarios.md#s3) (A가 64장 사용) | ✅ over-quota | [K3](test-scenarios.md#k3), [K4](test-scenarios.md#k4) |
+| | 빌려준 GPU 회수 | ✅ `reclaimWithinCohort` | [S3](test-scenarios.md#s3) (64→48) | ✅ reclaim | [K3](test-scenarios.md#k3) (64→48) |
 | | 빌려 줄 양 제한 | ➖ `lendingLimit` | - | ⚠️ 별도 필드 없음, `limit`로 간접 제어 | - |
-| 공정 분배 | 남는 GPU를 비율대로 나눔 | ✅ Fair Sharing `weight` | S4 (8/8) | ✅ `overQuotaWeight` | K4 (8/8, 유휴 없음) |
+| 공정 분배 | 남는 GPU를 비율대로 나눔 | ✅ Fair Sharing `weight` | [S4](test-scenarios.md#s4) (8/8) | ✅ `overQuotaWeight` | [K4](test-scenarios.md#k4) (8/8, 유휴 없음) |
 | | 과거 사용량 반영 | ➖ Admission Fair Sharing | - | ➖ time-based fairshare | - |
-| 우선순위 | 팀 내 우선순위 선점 | ✅ WorkloadPriorityClass + `withinClusterQueue` | S2 | ✅ PriorityClass | K2 (gang 전체 evict) |
+| 우선순위 | 팀 내 우선순위 선점 | ✅ WorkloadPriorityClass + `withinClusterQueue` | [S2](test-scenarios.md#s2) | ✅ PriorityClass | [K2](test-scenarios.md#k2) (gang 전체 evict) |
 | | 다른 팀의 낮은 우선순위 선점 | ⚠️ 빌려 쓰는 중일 때만 (`borrowWithinCohort`, `maxPriorityThreshold`) | 설정만 | ⚠️ reclaim과 queue 우선순위로 일부 | - |
-| | 실행 중 우선순위 변경 | ✅ Job label 변경 | S9 | ❌ 확인된 방법 없음 | - |
+| | 실행 중 우선순위 변경 | ✅ Job label 변경 | [S9](test-scenarios.md#s9) | ❌ 확인된 방법 없음 | - |
 | | 선점 금지 대상 | ⚠️ 우선순위로만 구분 | - | ✅ PriorityClass 100 이상은 선점 불가 | 문서 |
-| 선점 제어 | 최소 실행 시간 보장 | ✅ alpha [PreemptionConfig](https://github.com/kubernetes-sigs/kueue/tree/main/keps/13396-configurable-preemptions) `timeConstraints.execution` | S10a | ✅ [`preemptMinRuntime`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/queues), `reclaimMinRuntime` | ➖ |
-| | 선점 빈도 제한 | ✅ alpha [PreemptionLimit](https://github.com/kubernetes-sigs/kueue/tree/main/keps/16925-preemption-limits) | S10b | ❌ | - |
-| gang | all-or-nothing | ✅ Job 단위 admission (Pod는 kube-scheduler가 bind) | S5a | ✅ Pod 단위 gang ([PodGroup](https://volcano.sh/en/docs/podgroup/) minMember) | K5 |
-| | 노드가 모자랄 때 | ✅ TAS flavor는 admission 거부. TAS가 없으면 ⚠️ timeout까지 GPU 유휴 | S5b, S5c | ✅ bind하지 않음 | K5 |
-| | 다른 스케줄러 Pod와 경합 | ❌ gang이 깨짐. ValidatingAdmissionPolicy로 막아야 함 | S7, S7b | ➖ 자체 스케줄러지만 default-scheduler Pod와 같은 노드를 쓰면 경합 가능 | - |
-| 토폴로지 | rack/block 단위 배치 | ✅ TAS required / preferred | S6, S6b | ➖ Topology 지원 | - |
-| | 노드 장애 후 재배치 | ✅ TAS `NodeFailures`로 전체 evict 후 재admission | S8 | ➖ | - |
-| 활용률 | 작은 Job으로 빈자리 채우기 | ⚠️ `BestEffortFIFO`로 뒤 Job admission. 큰 Job 자리 예약은 없어서 큰 Job이 계속 밀릴 수 있음 | S1 | ⚠️ backfill. 큰 Job 보호 방식은 미검증 | - |
+| 선점 제어 | 최소 실행 시간 보장 | ✅ alpha [PreemptionConfig](https://github.com/kubernetes-sigs/kueue/tree/main/keps/13396-configurable-preemptions) `timeConstraints.execution` | [S10a](test-scenarios.md#s10a) | ✅ [`preemptMinRuntime`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/queues), `reclaimMinRuntime` | ➖ |
+| | 선점 빈도 제한 | ✅ alpha [PreemptionLimit](https://github.com/kubernetes-sigs/kueue/tree/main/keps/16925-preemption-limits) | [S10b](test-scenarios.md#s10b) | ❌ | - |
+| gang | all-or-nothing | ✅ Job 단위 admission (Pod는 kube-scheduler가 bind) | [S5a](test-scenarios.md#s5a) | ✅ Pod 단위 gang ([PodGroup](https://volcano.sh/en/docs/podgroup/) minMember) | [K5](test-scenarios.md#k5) |
+| | 노드가 모자랄 때 | ✅ TAS flavor는 admission 거부. TAS가 없으면 ⚠️ timeout까지 GPU 유휴 | [S5b](test-scenarios.md#s5b), [S5c](test-scenarios.md#s5c) | ✅ bind하지 않음 | [K5](test-scenarios.md#k5) |
+| | 다른 스케줄러 Pod와 경합 | ❌ gang이 깨짐. ValidatingAdmissionPolicy로 막아야 함 | [S7](test-scenarios.md#s7), [S7b](test-scenarios.md#s7b) | ➖ 자체 스케줄러지만 default-scheduler Pod와 같은 노드를 쓰면 경합 가능 | - |
+| 토폴로지 | rack/block 단위 배치 | ✅ TAS required / preferred | [S6](test-scenarios.md#s6), [S6b](test-scenarios.md#s6b) | ➖ Topology 지원 | - |
+| | 노드 장애 후 재배치 | ✅ TAS `NodeFailures`로 전체 evict 후 재admission | [S8](test-scenarios.md#s8) | ➖ | - |
+| 활용률 | 작은 Job으로 빈자리 채우기 | ⚠️ `BestEffortFIFO`로 뒤 Job admission. 큰 Job 자리 예약은 없어서 큰 Job이 계속 밀릴 수 있음 | [S1](test-scenarios.md#s1) | ⚠️ backfill. 큰 Job 보호 방식은 미검증 | - |
 | | 단편화 해소 (Pod 재배치) | ❌ | - | ➖ consolidation | - |
-| | GPU 나눠 쓰기 | ⚠️ [MIG(Multi-Instance GPU)](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/) 프로파일을 resource로 쿼터만 관리. 분할은 [GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/index.html)가 함 | G3 (G4 MIG는 용량 부족으로 미검증) | ✅ [`gpu-fraction`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/gpu-sharing) | G3 (L4 1장에 0.5 × 2) |
+| | GPU 나눠 쓰기 | ⚠️ [MIG(Multi-Instance GPU)](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/) 프로파일을 resource로 쿼터만 관리. 분할은 [GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/index.html)가 함 | [G3](test-scenarios.md#g3) ([G4](test-scenarios.md#g4) MIG는 용량 부족으로 미검증) | ✅ [`gpu-fraction`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/gpu-sharing) | [G3](test-scenarios.md#g3) ([L4](test-scenarios.md#l4) 1장에 0.5 × 2) |
 | | 여러 GPU 종류 (H100/A100) | ➖ ResourceFlavor + `flavorFungibility` | Phase 4 | ➖ nodeSelector, Queue별 resource | - |
 | 확장 | 오토스케일 연동 | ➖ ProvisioningRequest (Cluster Autoscaler) | - | ➖ Pending Pod로 Karpenter/CA 동작 | - |
 | | 멀티 클러스터 | ➖ [MultiKueue](https://kueue.sigs.k8s.io/docs/concepts/multikueue/) | - | ❌ | - |
-| | 대규모 처리량 | ✅ | L1, L2, L5 ([KWOK(Kubernetes WithOut Kubelet)](https://kwok.sigs.k8s.io/) 192노드, GPU 1,536장, Job 2,000개 10분 안에 99%). `blockAdmission`은 꺼야 함 | ⚠️ | L5 (binder resource를 올려야 함, 96%) |
+| | 대규모 처리량 | ✅ | [L1](test-scenarios.md#l1), [L2](test-scenarios.md#l2), [L5](test-scenarios.md#l5) ([KWOK(Kubernetes WithOut Kubelet)](https://kwok.sigs.k8s.io/) 192노드, GPU 1,536장, Job 2,000개 10분 안에 99%). `blockAdmission`은 꺼야 함 | ⚠️ | [L5](test-scenarios.md#l5) (binder resource를 올려야 함, 96%) |
 
 > [!IMPORTANT]
 > **요약**
-> - **Kueue 단독**: 쿼터, 빌려주기와 회수, Fair Sharing, 우선순위 선점, TAS, 노드 장애 대응은 **설정만으로 동작함을 확인**했습니다(S1~S8). 다만 두 가지를 같이 해야 합니다. GPU flavor에 TAS를 켜고, ValidatingAdmissionPolicy로 Kueue를 거치지 않는 GPU Pod를 막아야 합니다. 남는 약점은 다음과 같습니다.
->   - 선점 보호(최소 실행 시간 보장, 선점 빈도 제한)는 alpha 기능으로 동작을 확인했습니다(S10). 다만 API(Application Programming Interface)가 바뀔 수 있습니다.
+> - **Kueue 단독**: 쿼터, 빌려주기와 회수, Fair Sharing, 우선순위 선점, TAS, 노드 장애 대응은 **설정만으로 동작함을 확인**했습니다([S1](test-scenarios.md#s1)~[S8](test-scenarios.md#s8)). 다만 두 가지를 같이 해야 합니다. GPU flavor에 TAS를 켜고, ValidatingAdmissionPolicy로 Kueue를 거치지 않는 GPU Pod를 막아야 합니다. 남는 약점은 다음과 같습니다.
+>   - 선점 보호(최소 실행 시간 보장, 선점 빈도 제한)는 alpha 기능으로 동작을 확인했습니다([S10](test-scenarios.md#s10)). 다만 API(Application Programming Interface)가 바뀔 수 있습니다.
 >   - 큰 Job의 자리를 예약하지 않아 큰 Job이 계속 밀릴 수 있습니다.
 >   - GPU 분할을 직접 하지 않습니다.
-> - **KAI 단독**: 쿼터, 빌려주기와 회수, 공정 분배, Pod 단위 gang, GPU 분할(fractional)을 확인했습니다(K0~K5, G3). Kueue에 없는 **최소 실행 시간 보장**과 **선점 불가 PriorityClass**를 기본으로 제공합니다. 하지만 다음은 제공하지 않습니다.
+> - **KAI 단독**: 쿼터, 빌려주기와 회수, 공정 분배, Pod 단위 gang, GPU 분할(fractional)을 확인했습니다([K0](test-scenarios.md#k0)~[K5](test-scenarios.md#k5), [G3](test-scenarios.md#g3)). Kueue에 없는 **최소 실행 시간 보장**과 **선점 불가 PriorityClass**를 기본으로 제공합니다. 하지만 다음은 제공하지 않습니다.
 >   - 실행 중 우선순위 변경
 >   - 선점 빈도 제한
 >   - 멀티 클러스터

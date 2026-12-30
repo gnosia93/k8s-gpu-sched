@@ -14,12 +14,12 @@
 
 | # | 유스케이스 | 추천 | 대안 | 근거와 주의점 |
 |---|---|---|---|---|
-| 1 | **여러 팀이 GPU 풀을 나눠 쓰는 학습 클러스터**. 팀별 보장량, 남는 GPU 빌려주기, 회수, 우선순위 | **Kueue** | KAI | Kueue는 쿼터(S1), 우선순위 선점(S2), 빌려주기와 회수(S3), [Fair Sharing](https://kueue.sigs.k8s.io/docs/concepts/fair_sharing/)(S4), 실행 중 우선순위 변경(S9)이 모두 설정만으로 동작합니다. KAI도 K0, K2~K4로 같은 결과를 냈습니다. Volcano는 공정 분배에서 남는 GPU가 한 팀에 몰렸습니다(V4 ⚠️). |
-| 2 | **대규모 분산 학습** (Pod 여러 개가 동시에 떠야 하는 gang, rack/block 토폴로지) | **Kueue + [TAS(Topology-Aware Scheduling)](https://kueue.sigs.k8s.io/docs/concepts/topology_aware_scheduling/)** | KAI | 기본 kube-scheduler는 deadlock이 났습니다(Phase 0, 5회 중 2회). Kueue는 Job 단위 admission으로 deadlock을 없앴습니다(S5a). TAS가 실제 노드 용량을 보고 노드가 모자라면 admission을 거부했고(S5b), rack/block 배치를 지켰습니다(S6, S6b). **조건이 있습니다.** Kueue를 거치지 않는 GPU Pod를 ValidatingAdmissionPolicy로 막아야 합니다(S7 ❌ → S7b ✅). |
-| 3 | **GPU 노드 장애 시 gang 재스케줄링** | **Kueue + TAS** | - | 세 스케줄러 중 **Kueue만 장애를 감지하고 Job을 다시 실행**했습니다. 노드가 빠지자 30초 안에 Workload 전체를 evict했고, 노드가 복구되자 재실행했습니다(S8). KAI는 남은 Pod를 정리했지만 batch Job이 `backoffLimit`을 넘겨 Failed가 됐습니다. Volcano는 남은 Pod 7개가 GPU 56장을 쥔 채 계속 실행됐습니다(N1 ⚠️). |
-| 4 | **GPU fragmentation 방지** | **Kueue + TAS** 또는 **KAI** | Volcano(GPU binpack 설정) | 작은 Job 24개를 넣은 뒤, 두 스케줄러는 노드 2대를 통째로 비워 두어 8 GPU Job 2개가 바로 실행됐습니다(F1 ✅). TAS 없는 Kueue(kube-scheduler 기본 점수)와 기본 설정 Volcano는 빈 GPU 16장을 여러 노드에 흩어 놓아 8 GPU Job이 하나도 못 들어갔습니다(F1 ❌). Volcano는 [`binpack`](https://volcano.sh/en/docs/plugins/) 인자에 `nvidia.com/gpu`를 넣고 분산 점수를 끄면 같은 결과가 나왔습니다(F1 ✅). |
-| 5 | **학습, 추론, 개발이 섞인 클러스터**. GPU 나눠 쓰기, 선점 보호 | **KAI** | Kueue + [MIG(Multi-Instance GPU)](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/) | KAI만 GPU를 소수 단위로 나눠 할당했습니다([`gpu-fraction`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/gpu-sharing), G3). 선점 불가 PriorityClass(100 이상)와 최소 실행 시간([`preemptMinRuntime`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/queues))도 기본 기능입니다. Kueue는 MIG 프로파일을 쿼터로 관리합니다(G4는 p4d 용량 부족으로 미검증). Kueue도 alpha 기능으로 최소 실행 시간 보장과 선점 빈도 제한이 동작했습니다(S10a, S10b ✅). 다만 alpha라서 beta에서 API가 바뀔 예정입니다. |
-| 6 | **이미 Volcano로 배치 작업**(Spark, MPI(Message Passing Interface) 등)을 운영 중 | **Kueue + Volcano** | Volcano 유지 | Volcano 단독은 Pod 단위 gang이 확실합니다(V0, V5). 하지만 선점이 Pod 단위라 `backoffLimit`이 작으면 Job이 깨졌고(V2 ⚠️), 공정 분배도 한쪽으로 몰렸습니다(V4 ⚠️). Kueue를 앞에 두면 Volcano 위에서 Kueue의 쿼터, 선점, TAS가 그대로 동작했습니다(KV3, KV4 ✅). Volcano 기반 작업을 그대로 둔 채 팀 정책만 Kueue로 옮길 수 있습니다. |
+| 1 | **여러 팀이 GPU 풀을 나눠 쓰는 학습 클러스터**. 팀별 보장량, 남는 GPU 빌려주기, 회수, 우선순위 | **Kueue** | KAI | Kueue는 쿼터([S1](docs/test-scenarios.md#s1)), 우선순위 선점([S2](docs/test-scenarios.md#s2)), 빌려주기와 회수([S3](docs/test-scenarios.md#s3)), [Fair Sharing](https://kueue.sigs.k8s.io/docs/concepts/fair_sharing/)([S4](docs/test-scenarios.md#s4)), 실행 중 우선순위 변경([S9](docs/test-scenarios.md#s9))이 모두 설정만으로 동작합니다. KAI도 [K0](docs/test-scenarios.md#k0), [K2](docs/test-scenarios.md#k2)~[K4](docs/test-scenarios.md#k4)로 같은 결과를 냈습니다. Volcano는 공정 분배에서 남는 GPU가 한 팀에 몰렸습니다([V4](docs/test-scenarios.md#v4) ⚠️). |
+| 2 | **대규모 분산 학습** (Pod 여러 개가 동시에 떠야 하는 gang, rack/block 토폴로지) | **Kueue + [TAS(Topology-Aware Scheduling)](https://kueue.sigs.k8s.io/docs/concepts/topology_aware_scheduling/)** | KAI | 기본 kube-scheduler는 deadlock이 났습니다(Phase 0, 5회 중 2회). Kueue는 Job 단위 admission으로 deadlock을 없앴습니다([S5a](docs/test-scenarios.md#s5a)). TAS가 실제 노드 용량을 보고 노드가 모자라면 admission을 거부했고([S5b](docs/test-scenarios.md#s5b)), rack/block 배치를 지켰습니다([S6](docs/test-scenarios.md#s6), [S6b](docs/test-scenarios.md#s6b)). **조건이 있습니다.** Kueue를 거치지 않는 GPU Pod를 ValidatingAdmissionPolicy로 막아야 합니다([S7](docs/test-scenarios.md#s7) ❌ → [S7b](docs/test-scenarios.md#s7b) ✅). |
+| 3 | **GPU 노드 장애 시 gang 재스케줄링** | **Kueue + TAS** | - | 세 스케줄러 중 **Kueue만 장애를 감지하고 Job을 다시 실행**했습니다. 노드가 빠지자 30초 안에 Workload 전체를 evict했고, 노드가 복구되자 재실행했습니다([S8](docs/test-scenarios.md#s8)). KAI는 남은 Pod를 정리했지만 batch Job이 `backoffLimit`을 넘겨 Failed가 됐습니다. Volcano는 남은 Pod 7개가 GPU 56장을 쥔 채 계속 실행됐습니다([N1](docs/test-scenarios.md#n1) ⚠️). |
+| 4 | **GPU fragmentation 방지** | **Kueue + TAS** 또는 **KAI** | Volcano(GPU binpack 설정) | 작은 Job 24개를 넣은 뒤, 두 스케줄러는 노드 2대를 통째로 비워 두어 8 GPU Job 2개가 바로 실행됐습니다([F1](docs/test-scenarios.md#f1) ✅). TAS 없는 Kueue(kube-scheduler 기본 점수)와 기본 설정 Volcano는 빈 GPU 16장을 여러 노드에 흩어 놓아 8 GPU Job이 하나도 못 들어갔습니다([F1](docs/test-scenarios.md#f1) ❌). Volcano는 [`binpack`](https://volcano.sh/en/docs/plugins/) 인자에 `nvidia.com/gpu`를 넣고 분산 점수를 끄면 같은 결과가 나왔습니다([F1](docs/test-scenarios.md#f1) ✅). |
+| 5 | **학습, 추론, 개발이 섞인 클러스터**. GPU 나눠 쓰기, 선점 보호 | **KAI** | Kueue + [MIG(Multi-Instance GPU)](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/) | KAI만 GPU를 소수 단위로 나눠 할당했습니다([`gpu-fraction`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/gpu-sharing), [G3](docs/test-scenarios.md#g3)). 선점 불가 PriorityClass(100 이상)와 최소 실행 시간([`preemptMinRuntime`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/queues))도 기본 기능입니다. Kueue는 MIG 프로파일을 쿼터로 관리합니다([G4](docs/test-scenarios.md#g4)는 p4d 용량 부족으로 미검증). Kueue도 alpha 기능으로 최소 실행 시간 보장과 선점 빈도 제한이 동작했습니다([S10a](docs/test-scenarios.md#s10a), [S10b](docs/test-scenarios.md#s10b) ✅). 다만 alpha라서 beta에서 API가 바뀔 예정입니다. |
+| 6 | **이미 Volcano로 배치 작업**(Spark, MPI(Message Passing Interface) 등)을 운영 중 | **Kueue + Volcano** | Volcano 유지 | Volcano 단독은 Pod 단위 gang이 확실합니다([V0](docs/test-scenarios.md#v0), [V5](docs/test-scenarios.md#v5)). 하지만 선점이 Pod 단위라 `backoffLimit`이 작으면 Job이 깨졌고([V2](docs/test-scenarios.md#v2) ⚠️), 공정 분배도 한쪽으로 몰렸습니다([V4](docs/test-scenarios.md#v4) ⚠️). Kueue를 앞에 두면 Volcano 위에서 Kueue의 쿼터, 선점, TAS가 그대로 동작했습니다([KV3](docs/test-scenarios.md#kv3), [KV4](docs/test-scenarios.md#kv4) ✅). Volcano 기반 작업을 그대로 둔 채 팀 정책만 Kueue로 옮길 수 있습니다. |
 | 7 | **여러 클러스터나 온프레미스 GPU를 하나의 큐로 통합** | Kueue [MultiKueue](https://kueue.sigs.k8s.io/docs/concepts/multikueue/) ➖ | | 이 저장소에서는 테스트하지 않았습니다. Volcano와 KAI에는 같은 기능이 없습니다. |
 | 8 | **운영을 단순하게**. 표준 kube-scheduler 유지 | **Kueue** | | Kueue는 kube-scheduler를 바꾸지 않는 Kubernetes SIG(Special Interest Group) 프로젝트입니다. Volcano와 KAI는 스케줄러를 교체합니다. |
 
@@ -27,19 +27,19 @@
 
 | 필요 기능 | Kueue + TAS (+ ValidatingAdmissionPolicy) | Kueue + Volcano | Volcano 단독 | KAI 단독 |
 |---|---|---|---|---|
-| gang (all-or-nothing) | ✅ Job 단위 (S5a, S5b) | ✅ Job 단위 + Pod 단위 (KV1, KV2) | ✅ Pod 단위 (V0, V5) | ✅ Pod 단위 (K5) |
-| 다른 Pod와 경합할 때 gang 유지 | ❌ → ValidatingAdmissionPolicy로 ✅ (S7, S7b) | ✅ bind 보류, 깨지지 않음 (KV2) | ➖ | ➖ |
-| 팀별 쿼터 | ✅ (S1) | Kueue가 담당 | ✅ (V0) | ✅ (K0) |
-| 우선순위 선점 | ✅ Job 단위 (S2) | ✅ Kueue가 Job 단위로 (KV3) | ⚠️ Pod 단위 evict (V2) | ✅ gang 단위 (K2) |
-| 빌려주기와 회수 | ✅ (S3) | Kueue가 담당 | ✅ (V3) | ✅ (K3) |
-| 남는 GPU 공정 분배 | ✅ (S4) | Kueue가 담당 | ⚠️ 한 팀에 몰림 (V4) | ✅ (K4) |
-| 실행 중 우선순위 변경 (operator로 확장) | ✅ label 변경 (S9, S11) | ✅ Kueue가 담당 | ⚠️ PodGroup 변경은 유지되지만 선점이 Pod 단위라 gang이 반쯤 남음 (V9, V11) | ⚠️ 변경은 되돌려짐(K9). Pending Job 재생성으로는 동작 (K11) |
-| 최소 실행 시간 보장, 선점 빈도 제한 | ✅ 둘 다 alpha (S10a, S10b) | Kueue가 담당 (alpha) | ❌ | ✅ 최소 실행 시간만 (➖ 미검증) |
-| 토폴로지 (rack/block) | ✅ (S6, S6b) | ✅ Kueue TAS를 Volcano가 지킴 (KV4) | ➖ HyperNode | ➖ |
-| 노드 장애 후 재스케줄링 | ✅ 전체 evict 후 재실행 (S8) | ➖ (Kueue가 담당할 것으로 예상, 미검증) | ⚠️ 남은 Pod가 GPU를 쥔 채 실행 (N1) | ⚠️ 남은 Pod 정리, Job은 Failed (N1) |
-| fragmentation 방지 | ✅ TAS가 모아서 배치 (F1). TAS 없으면 ❌ | ➖ Volcano binpack 설정에 따름 | ❌ 기본 설정 / ✅ `binpack.resources: nvidia.com/gpu` 설정 (F1) | ✅ 기본 설정 (F1) |
-| GPU 나눠 쓰기 | ⚠️ 직접 나누지 않음. [GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/index.html)가 MIG로 미리 나눈 조각(`nvidia.com/mig-1g.5gb` 등)이나 [time-slicing](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-sharing.html) 복제본을 **쿼터로 세기만** 함 (G3 time-slicing ✅, A100 MIG 실제 테스트 G4는 p4d 용량 부족으로 못 함) | ⚠️ Kueue와 같음 | ⚠️ 직접 나누지 않음 ([device plugin](https://github.com/NVIDIA/k8s-device-plugin) 기능 사용) | ✅ 스케줄러가 소수 단위로 나눔 (`gpu-fraction: 0.5`, G3). 메모리 격리는 없음 |
-| 대규모 처리량 (노드 192대, GPU 1,536장) | ✅ Job 2,000개를 10분 안에 99% bind (L1, L5). `waitForPodsReady.blockAdmission`은 꺼야 함. 대량 선점 ✅ (L2), 대규모 TAS ✅ (L4, rack 위반처럼 보인 건은 KWOK Pod가 선점 전에 끝난 인공물) | ➖ | ✅ 99% (L5) | ⚠️ binder 기본 메모리로는 OOMKilled. resource를 올린 뒤 96% (L5) |
+| gang (all-or-nothing) | ✅ Job 단위 ([S5a](docs/test-scenarios.md#s5a), [S5b](docs/test-scenarios.md#s5b)) | ✅ Job 단위 + Pod 단위 ([KV1](docs/test-scenarios.md#kv1), [KV2](docs/test-scenarios.md#kv2)) | ✅ Pod 단위 ([V0](docs/test-scenarios.md#v0), [V5](docs/test-scenarios.md#v5)) | ✅ Pod 단위 ([K5](docs/test-scenarios.md#k5)) |
+| 다른 Pod와 경합할 때 gang 유지 | ❌ → ValidatingAdmissionPolicy로 ✅ ([S7](docs/test-scenarios.md#s7), [S7b](docs/test-scenarios.md#s7b)) | ✅ bind 보류, 깨지지 않음 ([KV2](docs/test-scenarios.md#kv2)) | ➖ | ➖ |
+| 팀별 쿼터 | ✅ ([S1](docs/test-scenarios.md#s1)) | Kueue가 담당 | ✅ ([V0](docs/test-scenarios.md#v0)) | ✅ ([K0](docs/test-scenarios.md#k0)) |
+| 우선순위 선점 | ✅ Job 단위 ([S2](docs/test-scenarios.md#s2)) | ✅ Kueue가 Job 단위로 ([KV3](docs/test-scenarios.md#kv3)) | ⚠️ Pod 단위 evict ([V2](docs/test-scenarios.md#v2)) | ✅ gang 단위 ([K2](docs/test-scenarios.md#k2)) |
+| 빌려주기와 회수 | ✅ ([S3](docs/test-scenarios.md#s3)) | Kueue가 담당 | ✅ ([V3](docs/test-scenarios.md#v3)) | ✅ ([K3](docs/test-scenarios.md#k3)) |
+| 남는 GPU 공정 분배 | ✅ ([S4](docs/test-scenarios.md#s4)) | Kueue가 담당 | ⚠️ 한 팀에 몰림 ([V4](docs/test-scenarios.md#v4)) | ✅ ([K4](docs/test-scenarios.md#k4)) |
+| 실행 중 우선순위 변경 (operator로 확장) | ✅ label 변경 ([S9](docs/test-scenarios.md#s9), [S11](docs/test-scenarios.md#s11)) | ✅ Kueue가 담당 | ⚠️ PodGroup 변경은 유지되지만 선점이 Pod 단위라 gang이 반쯤 남음 ([V9](docs/test-scenarios.md#v9), [V11](docs/test-scenarios.md#v11)) | ⚠️ 변경은 되돌려짐([K9](docs/test-scenarios.md#k9)). Pending Job 재생성으로는 동작 ([K11](docs/test-scenarios.md#k11)) |
+| 최소 실행 시간 보장, 선점 빈도 제한 | ✅ 둘 다 alpha ([S10a](docs/test-scenarios.md#s10a), [S10b](docs/test-scenarios.md#s10b)) | Kueue가 담당 (alpha) | ❌ | ✅ 최소 실행 시간만 (➖ 미검증) |
+| 토폴로지 (rack/block) | ✅ ([S6](docs/test-scenarios.md#s6), [S6b](docs/test-scenarios.md#s6b)) | ✅ Kueue TAS를 Volcano가 지킴 ([KV4](docs/test-scenarios.md#kv4)) | ➖ HyperNode | ➖ |
+| 노드 장애 후 재스케줄링 | ✅ 전체 evict 후 재실행 ([S8](docs/test-scenarios.md#s8)) | ➖ (Kueue가 담당할 것으로 예상, 미검증) | ⚠️ 남은 Pod가 GPU를 쥔 채 실행 ([N1](docs/test-scenarios.md#n1)) | ⚠️ 남은 Pod 정리, Job은 Failed ([N1](docs/test-scenarios.md#n1)) |
+| fragmentation 방지 | ✅ TAS가 모아서 배치 ([F1](docs/test-scenarios.md#f1)). TAS 없으면 ❌ | ➖ Volcano binpack 설정에 따름 | ❌ 기본 설정 / ✅ `binpack.resources: nvidia.com/gpu` 설정 ([F1](docs/test-scenarios.md#f1)) | ✅ 기본 설정 ([F1](docs/test-scenarios.md#f1)) |
+| GPU 나눠 쓰기 | ⚠️ 직접 나누지 않음. [GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/index.html)가 MIG로 미리 나눈 조각(`nvidia.com/mig-1g.5gb` 등)이나 [time-slicing](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/gpu-sharing.html) 복제본을 **쿼터로 세기만** 함 ([G3](docs/test-scenarios.md#g3) time-slicing ✅, A100 MIG 실제 테스트 [G4](docs/test-scenarios.md#g4)는 p4d 용량 부족으로 못 함) | ⚠️ Kueue와 같음 | ⚠️ 직접 나누지 않음 ([device plugin](https://github.com/NVIDIA/k8s-device-plugin) 기능 사용) | ✅ 스케줄러가 소수 단위로 나눔 (`gpu-fraction: 0.5`, [G3](docs/test-scenarios.md#g3)). 메모리 격리는 없음 |
+| 대규모 처리량 (KWOK 가짜 노드 192대, GPU 1,536장에 batch/v1 Job 2,000개(Pod 4,920개) 일괄 제출) | ✅ Job 2,000개를 10분 안에 99% bind ([L1](docs/test-scenarios.md#l1), [L5](docs/test-scenarios.md#l5)). `waitForPodsReady.blockAdmission`은 꺼야 함. 대량 선점 ✅ ([L2](docs/test-scenarios.md#l2)), 대규모 TAS ✅ ([L4](docs/test-scenarios.md#l4), rack 위반처럼 보인 건은 KWOK Pod가 선점 전에 끝난 인공물) | ➖ | ✅ 99% ([L5](docs/test-scenarios.md#l5)) | ⚠️ binder 기본 메모리로는 OOMKilled. resource를 올린 뒤 96% ([L5](docs/test-scenarios.md#l5)) |
 
 ## 3. 결론 (2026-12-29)
 
@@ -52,23 +52,23 @@
 
   네 구성 중 이 항목들을 모두 통과한 것은 이 구성뿐입니다.
 - **TAS는 선택이 아니라 필수입니다.** TAS를 끄면 다음 문제가 생겼습니다.
-  - 노드가 모자랄 때 GPU를 쥔 채 놀았습니다(S5c).
-  - 빈 GPU가 흩어졌습니다(F1).
+  - 노드가 모자랄 때 GPU를 쥔 채 놀았습니다([S5c](docs/test-scenarios.md#s5c)).
+  - 빈 GPU가 흩어졌습니다([F1](docs/test-scenarios.md#f1)).
 - **Kueue + Volcano 조합**은 Volcano 기반 작업이 이미 있거나, TAS를 쓸 수 없는 환경에서 의미가 있습니다.
-  - Volcano가 Pod를 일부만 bind하지 않아서, 쿼터와 실제 노드가 어긋나도 GPU를 쥐고 노는 Pod가 없었습니다(KV1, KV2).
+  - Volcano가 Pod를 일부만 bind하지 않아서, 쿼터와 실제 노드가 어긋나도 GPU를 쥐고 노는 Pod가 없었습니다([KV1](docs/test-scenarios.md#kv1), [KV2](docs/test-scenarios.md#kv2)).
   - 하지만 Volcano는 Pod를 **안 띄웠을 뿐**, 자리가 없으니 Job은 계속 기다렸습니다. 그동안 Kueue는 이미 admission한 Job의 쿼터를 timeout까지 잡고 있었습니다.
-  - Kueue 단독에서도 두 상황을 **처음부터 생기지 않게** 막을 수 있었습니다. TAS는 노드가 모자라면 admission 자체를 거부합니다(S5b). ValidatingAdmissionPolicy는 Kueue 밖 GPU Pod를 생성 단계에서 거부합니다(S7b). 즉 Volcano는 문제가 생긴 뒤 피해를 줄이고, TAS와 ValidatingAdmissionPolicy는 문제를 미리 막습니다.
+  - Kueue 단독에서도 두 상황을 **처음부터 생기지 않게** 막을 수 있었습니다. TAS는 노드가 모자라면 admission 자체를 거부합니다([S5b](docs/test-scenarios.md#s5b)). ValidatingAdmissionPolicy는 Kueue 밖 GPU Pod를 생성 단계에서 거부합니다([S7b](docs/test-scenarios.md#s7b)). 즉 Volcano는 문제가 생긴 뒤 피해를 줄이고, TAS와 ValidatingAdmissionPolicy는 문제를 미리 막습니다.
   - 그래서 TAS와 ValidatingAdmissionPolicy를 쓸 수 있으면 Volcano를 더해서 얻는 것이 없었고, 스케줄러가 두 개가 되는 운영 부담만 생깁니다.
 - **KAI 단독**은 GPU를 소수 단위로 나눠 쓰거나 선점 보호가 기본으로 필요할 때 가장 유력합니다. 쿼터, 공정 분배, gang, fragmentation 방지는 Kueue + TAS와 같은 수준이었습니다. 다만 노드 장애 시 batch Job이 실패로 끝났습니다. 실제 사용 시에는 [`podFailurePolicy`](https://kubernetes.io/docs/concepts/workloads/controllers/job/#pod-failure-policy)나 재시작 controller가 필요합니다.
-- **Volcano 단독**은 팀 간 정책(공정 분배, 선점)과 노드 장애에서 상대적으로 불리했습니다. fragmentation은 기본 설정에서는 불리했지만, binpack에 GPU를 지정하면 해결됐습니다(F1).
-- **대규모(가짜 노드 192대, Job 2,000개)에서는 세 스케줄러 모두 10분 안에 96~99%를 처리했습니다(L5).** 처리량은 결정적인 차이가 아니었습니다. 다만 기본 설정 그대로는 안 됩니다. Kueue는 `waitForPodsReady.blockAdmission`을 꺼야 하고(켜면 54 / 2,000), KAI는 binder resource를 올려야 합니다(OOMKilled).
-- **마감 시각 기반 우선순위 올리기는 Kueue가 가장 쉽습니다.** label 하나를 바꾸는 operator로 됩니다(S11). Volcano도 PodGroup을 바꾸면 되지만, 선점이 Pod 단위라 gang이 반쯤 남습니다(V11). KAI는 아직 시작하지 않은 Job을 다시 만드는 방식으로만 됩니다(K11). 정렬 규칙 자체를 바꾸려면 Volcano·KAI·kube-scheduler는 plugin을 넣어 이미지를 다시 빌드해야 하고, Kueue는 plugin이 없어 API 수준 확장만 씁니다([custom-scheduling.md](docs/custom-scheduling.md)).
-- **학습 시작 시간은 스케줄러보다 이미지 경로가 더 크게 좌우했습니다.** 10GB 이미지를 노드 128대가 받을 때 public registry + NAT gateway는 13분, private ECR + VPC endpoint는 4.6분이었습니다(I1). 미리 받아 두면 1초입니다. 노드 하나의 pull 시간은 SOCI parallel pull과 gp3 1000 MiB/s를 함께 쓸 때 257초에서 62초로 줄었습니다(I2).
+- **Volcano 단독**은 팀 간 정책(공정 분배, 선점)과 노드 장애에서 상대적으로 불리했습니다. fragmentation은 기본 설정에서는 불리했지만, binpack에 GPU를 지정하면 해결됐습니다([F1](docs/test-scenarios.md#f1)).
+- **대규모(가짜 노드 192대, Job 2,000개)에서는 세 스케줄러 모두 10분 안에 96~99%를 처리했습니다([L5](docs/test-scenarios.md#l5)).** 처리량은 결정적인 차이가 아니었습니다. 다만 기본 설정 그대로는 안 됩니다. Kueue는 `waitForPodsReady.blockAdmission`을 꺼야 하고(켜면 54 / 2,000), KAI는 binder resource를 올려야 합니다(OOMKilled).
+- **마감 시각 기반 우선순위 올리기는 Kueue가 가장 쉽습니다.** label 하나를 바꾸는 operator로 됩니다([S11](docs/test-scenarios.md#s11)). Volcano도 PodGroup을 바꾸면 되지만, 선점이 Pod 단위라 gang이 반쯤 남습니다([V11](docs/test-scenarios.md#v11)). KAI는 아직 시작하지 않은 Job을 다시 만드는 방식으로만 됩니다([K11](docs/test-scenarios.md#k11)). 정렬 규칙 자체를 바꾸려면 Volcano·KAI·kube-scheduler는 plugin을 넣어 이미지를 다시 빌드해야 하고, Kueue는 plugin이 없어 API 수준 확장만 씁니다([custom-scheduling.md](docs/custom-scheduling.md)).
+- **학습 시작 시간은 스케줄러보다 이미지 경로가 더 크게 좌우했습니다.** 10GB 이미지를 노드 128대가 받을 때 public registry + NAT gateway는 13분, private ECR + VPC endpoint는 4.6분이었습니다([I1](docs/test-scenarios.md#i1)). 미리 받아 두면 1초입니다. 노드 하나의 pull 시간은 SOCI parallel pull과 gp3 1000 MiB/s를 함께 쓸 때 257초에서 62초로 줄었습니다([I2](docs/test-scenarios.md#i2)).
 
 > [!NOTE]
 > **테스트 환경은 2026-12-29 17:16 UTC에 모두 삭제했습니다.** EKS 클러스터 `k8s-gpu-sched`(node group 9개, KWOK 가짜 노드 포함), eksctl이 만든 VPC·NAT gateway·보안 그룹·IAM role, 추가로 만든 AZ 2c subnet, 이미지 pull 측정용 VPC endpoint와 private ECR repository `i1/pytorch-training`이 대상입니다. 다시 만들려면 `eksctl create cluster -f infra/cluster.yaml`부터 [docs/test-plan.md](docs/test-plan.md) 순서대로 진행합니다.
 >
-> **이미지 pull 방법별 측정(I2)용 환경도 2026-12-29에 모두 삭제했습니다.** 대상은 다음과 같습니다.
+> **이미지 pull 방법별 측정([I2](docs/test-scenarios.md#i2))용 환경도 2026-12-29에 모두 삭제했습니다.** 대상은 다음과 같습니다.
 > - 측정용 클러스터(`infra/cluster-pull.yaml`)와 node group, VPC endpoint
 > - EBS snapshot과 Fast Snapshot Restore, launch template
 > - FSx for Lustre와 보안 그룹, S3 bucket
@@ -79,7 +79,7 @@
 
 | ID | 내용 | 상태 |
 |---|---|---|
-| G4 | MIG + Kueue MIG 쿼터. 2026-12-29에 On-Demand p4d(2b, 2d), p5(2a), p5en(2a), p6-b300(2c, subnet 추가)를 모두 시도했지만 `InsufficientInstanceCapacity`. p5 Spot은 확보했으나 스크립트 대기 조건 버그로 측정 전에 노드를 내렸고, 이후 **보류**하기로 함([용량 확인 방법](docs/gpu-capacity-check.md)) | **미검증** (매니페스트와 스크립트만 준비: [kueue-mig.yaml](manifests/gpu/kueue-mig.yaml), [phase3-g4-mig.sh](scripts/phase3-g4-mig.sh)) |
+| [G4](docs/test-scenarios.md#g4) | MIG + Kueue MIG 쿼터. 2026-12-29에 On-Demand p4d(2b, 2d), p5(2a), p5en(2a), p6-b300(2c, subnet 추가)를 모두 시도했지만 `InsufficientInstanceCapacity`. p5 Spot은 확보했으나 스크립트 대기 조건 버그로 측정 전에 노드를 내렸고, 이후 **보류**하기로 함([용량 확인 방법](docs/gpu-capacity-check.md)) | **미검증** (매니페스트와 스크립트만 준비: [kueue-mig.yaml](manifests/gpu/kueue-mig.yaml), [phase3-g4-mig.sh](scripts/phase3-g4-mig.sh)) |
 
 ## 4. 실행 중 우선순위 올리기: operator로 확장하는 방법
 
@@ -89,15 +89,15 @@
 
 | 스케줄러 | operator가 바꿀 필드 | 결과 | 스케줄러 수정 필요 | 근거 |
 |---|---|---|---|---|
-| Kueue | Job label `kueue.x-k8s.io/priority-class` | ✅ 바꾸면 바로 Workload 우선순위에 반영되고 선점까지 일어남 | 없음 | S9, S11 |
+| Kueue | Job label `kueue.x-k8s.io/priority-class` | ✅ 바꾸면 바로 Workload 우선순위에 반영되고 선점까지 일어남 | 없음 | [S9](docs/test-scenarios.md#s9), [S11](docs/test-scenarios.md#s11) |
 | Kueue (alpha) | Workload `spec.priorityBoost` (feature gate `PriorityBoost`) | ➖ 우선순위에 숫자를 더하는 방식. 단계(class)가 아니라 연속값으로 올릴 수 있음 | 없음 | CRD(CustomResourceDefinition) 확인만 |
-| KAI Scheduler | PodGroup `spec.priorityClassName` | ⚠️ KAI pod-grouper가 15초 안에 원래 값으로 되돌림. 되돌리기 전 잠깐 사이에 선점이 일어나기도 했지만 믿고 쓸 수 없음 | 있음 | K9 |
-| KAI Scheduler | Job label `priorityClassName` | ❌ 이미 만들어진 PodGroup에 반영되지 않음 | 있음 | K9 |
-| KAI Scheduler | **Pending Job을 높은 PriorityClass로 다시 만들기** | ✅ controller가 Pod가 하나도 bind되지 않은 Job만 delete → create. gang 단위로 선점하고 실행됨. 실행 중인 Job은 건너뜀 | 없음 | K11 |
-| Volcano | PodGroup `spec.priorityClassName` | ⚠️ 변경이 유지되고 선점도 일어남(controller로 V11 확인). 다만 낮은 우선순위 gang 2개에서 Pod를 하나씩만 evict해서, 남은 Pod가 GPU를 쥔 채 기다림 | 없음(선점을 Job 단위로 하려면 Volcano Job의 `policies`로 보완) | V9, V11 |
+| KAI Scheduler | PodGroup `spec.priorityClassName` | ⚠️ KAI pod-grouper가 15초 안에 원래 값으로 되돌림. 되돌리기 전 잠깐 사이에 선점이 일어나기도 했지만 믿고 쓸 수 없음 | 있음 | [K9](docs/test-scenarios.md#k9) |
+| KAI Scheduler | Job label `priorityClassName` | ❌ 이미 만들어진 PodGroup에 반영되지 않음 | 있음 | [K9](docs/test-scenarios.md#k9) |
+| KAI Scheduler | **Pending Job을 높은 PriorityClass로 다시 만들기** | ✅ controller가 Pod가 하나도 bind되지 않은 Job만 delete → create. gang 단위로 선점하고 실행됨. 실행 중인 Job은 건너뜀 | 없음 | [K11](docs/test-scenarios.md#k11) |
+| Volcano | PodGroup `spec.priorityClassName` | ⚠️ 변경이 유지되고 선점도 일어남(controller로 [V11](docs/test-scenarios.md#v11) 확인). 다만 낮은 우선순위 gang 2개에서 Pod를 하나씩만 evict해서, 남은 Pod가 GPU를 쥔 채 기다림 | 없음(선점을 Job 단위로 하려면 Volcano Job의 `policies`로 보완) | [V9](docs/test-scenarios.md#v9), [V11](docs/test-scenarios.md#v11) |
 | Coscheduling 플러그인 | Pod `spec.priority` | ❌ Pod의 priority는 생성 후 바꿀 수 없음(immutable) | 있음 | Kubernetes API(Application Programming Interface) 규칙 |
 
-**operator 구성 (Kueue 기준, S11에서 동작 확인)**
+**operator 구성 (Kueue 기준, [S11](docs/test-scenarios.md#s11)에서 동작 확인)**
 
 ```yaml
 # 사용자는 Job에 마감 시각만 적는다
@@ -116,32 +116,32 @@ operator의 reconcile 로직은 다음과 같습니다([scripts/deadline-priorit
 3. 지금보다 높을 때만 `kueue.x-k8s.io/priority-class` label을 바꿉니다. 올리기만 하고 내리지 않습니다.
 4. Kueue가 바뀐 우선순위로 대기 순서를 다시 정하고, 필요하면 낮은 우선순위 Job을 선점합니다.
 
-S11에서는 마감 5분 전인 Job만 `normal`(500)에서 `high`(1000)로 올라갔고, 바로 같은 팀의 normal Job을 선점해 실행됐습니다. 마감이 5일 남은 Job은 그대로였습니다. 실제 운영에서는 다음을 함께 고려해야 합니다.
+[S11](docs/test-scenarios.md#s11)에서는 마감 5분 전인 Job만 `normal`(500)에서 `high`(1000)로 올라갔고, 바로 같은 팀의 normal Job을 선점해 실행됐습니다. 마감이 5일 남은 Job은 그대로였습니다. 실제 운영에서는 다음을 함께 고려해야 합니다.
 - controller-runtime(Go) 같은 프레임워크로 Job을 watch하는 operator로 만듭니다.
 - 누가 마감을 적을 수 있는지 제한합니다. 모든 Job이 마감을 적으면 우선순위가 의미가 없어집니다. ValidatingAdmissionPolicy나 팀별 한도로 막습니다.
-- 우선순위가 올라가 다른 Job이 연달아 선점되지 않도록 [PreemptionLimit](https://github.com/kubernetes-sigs/kueue/tree/main/keps/16925-preemption-limits)(S10b)이나 최소 실행 시간 보장(S10a)과 함께 씁니다.
+- 우선순위가 올라가 다른 Job이 연달아 선점되지 않도록 [PreemptionLimit](https://github.com/kubernetes-sigs/kueue/tree/main/keps/16925-preemption-limits)([S10b](docs/test-scenarios.md#s10b))이나 최소 실행 시간 보장([S10a](docs/test-scenarios.md#s10a))과 함께 씁니다.
 
 **operator로 안 되는 스케줄러에서의 선택지**
 - **KAI Scheduler:** 우선순위를 바꿀 공식 방법이 없습니다. 선택지는 두 가지입니다.
-  - operator가 **아직 시작하지 않은(Pending) Job**을 더 높은 PriorityClass로 다시 만듭니다. 잃을 진행 상황이 없어서 안전합니다(K11 ✅, `BACKEND=kai`). 이미 실행 중인 Job은 checkpoint로 이어 가야 합니다.
+  - operator가 **아직 시작하지 않은(Pending) Job**을 더 높은 PriorityClass로 다시 만듭니다. 잃을 진행 상황이 없어서 안전합니다([K11](docs/test-scenarios.md#k11) ✅, `BACKEND=kai`). 이미 실행 중인 Job은 checkpoint로 이어 가야 합니다.
   - KAI 스케줄러 plugin을 Go로 작성해 annotation의 마감 시각을 직접 읽게 합니다. 외부 plugin을 꽂는 방법이 없어 KAI를 fork하거나 직접 빌드해야 합니다([예제 코드](docs/custom-scheduling.md#4-2-kai-scheduler)).
-- **Volcano:** operator가 PodGroup `spec.priorityClassName`을 바꾸면 됩니다(V9, controller로 V11, `BACKEND=volcano`). 다만 선점이 Pod 단위라 쫓겨난 gang의 나머지 Pod가 GPU를 계속 쥡니다. batch/v1 Job 대신 Volcano Job을 쓰고 `policies`에 `PodEvicted → RestartJob`을 넣어 gang 전체를 다시 시작하게 하는 방법이 있습니다(미검증).
-- **Kueue + Volcano/KAI 조합:** 우선순위와 선점을 Kueue가 맡으므로 Kueue 방식(label 변경) 그대로 쓸 수 있습니다(KV3에서 Kueue 선점이 Volcano Pod에도 동작함을 확인).
+- **Volcano:** operator가 PodGroup `spec.priorityClassName`을 바꾸면 됩니다([V9](docs/test-scenarios.md#v9), controller로 [V11](docs/test-scenarios.md#v11), `BACKEND=volcano`). 다만 선점이 Pod 단위라 쫓겨난 gang의 나머지 Pod가 GPU를 계속 쥡니다. batch/v1 Job 대신 Volcano Job을 쓰고 `policies`에 `PodEvicted → RestartJob`을 넣어 gang 전체를 다시 시작하게 하는 방법이 있습니다(미검증).
+- **Kueue + Volcano/KAI 조합:** 우선순위와 선점을 Kueue가 맡으므로 Kueue 방식(label 변경) 그대로 쓸 수 있습니다([KV3](docs/test-scenarios.md#kv3)에서 Kueue 선점이 Volcano Pod에도 동작함을 확인).
 
 ## 5. 대규모 학습의 빠른 시작: 컨테이너 이미지 다운로드
 
 gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 학습 시작 시간을 정합니다.** 노드 64대가 10GB 이미지를 동시에 받으면 640GB가 registry에서 한꺼번에 나갑니다. 그런데 비교한 스케줄러(Kueue, Volcano, KAI) 중 이미지 다운로드를 줄여 주는 것은 없습니다. kube-scheduler의 `ImageLocality`도 점수만 조금 더 줄 뿐이고, Kueue TAS가 노드를 고정하면 그마저 영향이 없습니다. 그래서 **registry, 노드, 이미지 쪽에서 풀어야 합니다.**
 
-| 순서 | 방법 | 효과 | 측정 (I2, 새 노드 1대, 기준 257s) |
+| 순서 | 방법 | 효과 | 측정 ([I2](docs/test-scenarios.md#i2), 새 노드 1대, 기준 257s) |
 |---|---|---|---|
-| 1 | 같은 리전 Amazon ECR(Elastic Container Registry) + VPC(Virtual Private Cloud) endpoint, 외부 이미지는 ECR pull through cache | NAT gateway 대역폭과 비용을 피합니다 | 노드 128대까지 시간이 늘지 않음(I1). pull through cache는 노드 하나의 시간을 바꾸지 않음(255s) |
+| 1 | 같은 리전 Amazon ECR(Elastic Container Registry) + VPC(Virtual Private Cloud) endpoint, 외부 이미지는 ECR pull through cache | NAT gateway 대역폭과 비용을 피합니다 | 노드 128대까지 시간이 늘지 않음([I1](docs/test-scenarios.md#i1)). pull through cache는 노드 하나의 시간을 바꾸지 않음(255s) |
 | 2 | 이미지를 작게, 모델 가중치와 데이터는 이미지 밖(S3, FSx for Lustre)으로 | 받는 양 자체가 줄어듭니다 | slim image 3.07GB: **67s**. weight 10 GiB: Mountpoint for Amazon S3 **9s**, FSx 63s → 18s |
 | 3 | SOCI(Seekable OCI) parallel pull mode + **빠른 디스크**(gp3 1000 MiB/s 또는 NVMe) | 이미지 한 개를 병렬로 받고 풉니다 | **함께 쓰면 62s(4.1배)**. SOCI만 277s, 디스크만 148s |
 | 4 | 학습 이미지 미리 받기(EBS 스냅샷 data volume, DaemonSet pre-pull) | Job이 오기 전에 노드에 이미지가 있습니다 | DaemonSet: 노드가 들어오고 270s 뒤부터 0~1s. EBS snapshot: 컨테이너 5s지만 첫 읽기가 느림(`import torch` 75s), Fast Snapshot Restore를 켜면 0s, 6.2s |
 | 5 | 노드가 수백 대면 P2P(Peer-to-Peer) 배포(Dragonfly, Spegel) | 노드끼리 layer를 나눠 받아 registry 트래픽이 줄어듭니다 | peer에서 받았지만 노드 하나의 시간은 줄지 않음(Spegel 254s, Dragonfly 428s) |
 | - | Kueue `waitForPodsReady.timeout`을 가장 느린 pull 시간보다 길게 | 이미지를 받는 중인 gang이 timeout으로 evict되지 않습니다 | |
 
-**측정 결과 (I1):** 10.2GB 학습 이미지를 이미지가 없는 새 노드(m5.xlarge + gp3)에서 동시에 받았습니다. p50은 Pod별 "Pod 생성 → 컨테이너 시작" 시간의 중간값이고, gang 시작 시간은 첫 Pod 생성부터 마지막 컨테이너 시작까지입니다.
+**측정 결과 ([I1](docs/test-scenarios.md#i1)):** 10.2GB 학습 이미지를 이미지가 없는 새 노드(m5.xlarge + gp3)에서 동시에 받았습니다. p50은 Pod별 "Pod 생성 → 컨테이너 시작" 시간의 중간값이고, gang 시작 시간은 첫 Pod 생성부터 마지막 컨테이너 시작까지입니다.
 
 | 노드 수 | public ECR + NAT gateway: p50 | gang 시작 시간 | private ECR + VPC endpoint: p50 | gang 시작 시간 |
 |---|---|---|---|---|
@@ -156,7 +156,7 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 - 노드 하나의 상한은 약 275초(약 37MB/s)였습니다. 압축 해제와 디스크 쓰기에서 정해지는 값이라, 이보다 빠르게 하려면 SOCI·NVMe·미리 받기가 필요합니다.
 - Kueue `waitForPodsReady.timeout`(이 저장소 설정 2분)은 이 시간보다 길어야 합니다.
 
-**방법별 측정 (I2):** 위 방법을 하나씩 켜고 새 노드 1대(m6i.xlarge, P2P는 2대)에서 같은 이미지를 받았습니다. **노드 하나에서는 디스크(압축 해제와 쓰기)가 병목**이라, 디스크를 올리지 않으면 SOCI, pull through cache, P2P 모두 빨라지지 않았습니다. 결과 표, 해석, 방법마다의 설정과 명령어는 [docs/image-pull.md](docs/image-pull.md#방법별-측정-i2)에 있습니다.
+**방법별 측정 ([I2](docs/test-scenarios.md#i2)):** 위 방법을 하나씩 켜고 새 노드 1대(m6i.xlarge, P2P는 2대)에서 같은 이미지를 받았습니다. **노드 하나에서는 디스크(압축 해제와 쓰기)가 병목**이라, 디스크를 올리지 않으면 SOCI, pull through cache, P2P 모두 빨라지지 않았습니다. 결과 표, 해석, 방법마다의 설정과 명령어는 [docs/image-pull.md](docs/image-pull.md#방법별-측정-i2)에 있습니다. pull을 단계별로 나눠 재 보면([I3](docs/test-scenarios.md#i3)) gp3 기본값에서는 디스크 쓰기(압축 blob + 압축을 푼 20GB), gp3 1000 MiB/s에서는 gzip 압축 해제(CPU 코어 1개, 132초)가 병목이었습니다. 그래서 디스크와 SOCI parallel pull을 함께 올려야 네트워크 시간(62초)까지 내려갑니다([단계별 시간](docs/image-pull.md#단계별-시간-i3)).
 
 ## 6. 문서 구성
 
@@ -167,9 +167,9 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 | [docs/preemption-and-extension.md](docs/preemption-and-extension.md) | 기본 기능으로 안 되는 선점 정책, Kueue 확장 API로 만드는 방법 |
 | [docs/cases-and-references.md](docs/cases-and-references.md) | LG U+ 사례, 솔루션별 도입 회사와 규모 |
 | [docs/image-pull.md](docs/image-pull.md) | 대규모 학습 시작 시 컨테이너 이미지 다운로드 병목과 해결 방법 |
-| [blog/eks-large-image-fast-start.md](blog/eks-large-image-fast-start.md) | 블로그: 10GB 학습 이미지 pull 가속 방법 17가지를 직접 재 본 결과(I1, I2 요약) |
+| [blog/eks-large-image-fast-start.md](blog/eks-large-image-fast-start.md) | 블로그: 10GB 학습 이미지 pull 가속 방법 17가지를 직접 재 본 결과([I1](docs/test-scenarios.md#i1), [I2](docs/test-scenarios.md#i2) 요약) |
 | [docs/architecture.md](docs/architecture.md) | 스케줄러별 아키텍처 다이어그램(kube-scheduler, Kueue, Volcano, KAI, Kueue + Volcano): API 서버 admission과 watch, bind 경로 |
-| [docs/custom-scheduling.md](docs/custom-scheduling.md) | 스케줄러별 기본 정책 비교표와 custom scheduling 구현 방법(operator 방식 S11/V11/K11, plugin 방식 예제 코드) |
+| [docs/custom-scheduling.md](docs/custom-scheduling.md) | 스케줄러별 기본 정책 비교표와 custom scheduling 구현 방법(operator 방식 [S11](docs/test-scenarios.md#s11)/V11/K11, plugin 방식 예제 코드) |
 | [docs/gpu-capacity-check.md](docs/gpu-capacity-check.md) | GPU instance 용량을 간접적으로 확인하는 방법(명령어 포함): 제공 AZ, Service Quotas, Spot placement score, Capacity Blocks, Capacity Reservation |
 | [docs/observability.md](docs/observability.md) | DCGM(NVIDIA Data Center GPU Manager), eBPF(extended Berkeley Packet Filter) 기반 GPU 관측 |
 | [docs/glossary.md](docs/glossary.md) | 용어 설명 |

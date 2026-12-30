@@ -206,6 +206,7 @@ single() {  # 노드 1대 단독 재측정
 cold() {  # 재측정: 한 번도 받지 않은 이미지로 8대 동시 → warm → 다른 새 이미지로 노드 1대씩
   local B=${IMAGE_B:-public.ecr.aws/deep-learning-containers/pytorch-training:2.5.1-gpu-py311-cu124-ubuntu22.04-ec2}
   local A=${IMAGE_A:-public.ecr.aws/deep-learning-containers/pytorch-inference:2.6.0-gpu-py312-cu124-ubuntu22.04-ec2}
+  local via=${VIA:-public ECR, NAT gateway 1개(AZ 2a) 경유}
   {
     echo "## I1 재측정 (cold 이미지)"
     echo

@@ -3,7 +3,7 @@
 [← README](../README.md)
 
 > [!NOTE]
-> "측정 결과(I1)"와 "방법별 측정(I2)"은 이 저장소에서 직접 잰 값입니다. "해결 방법" 표는 공식 문서와 AWS(Amazon Web Services) 블로그를 바탕으로 정리했고, 표의 방법은 kube-fledged, stargz-snapshotter, Nydus를 빼고 모두 I2에서 노드 1대(P2P는 2대)로 직접 쟀습니다. 측정값은 표의 "I2" 열에 있습니다.
+> "측정 결과([I1](test-scenarios.md#i1))"와 "방법별 측정([I2](test-scenarios.md#i2))"은 이 저장소에서 직접 잰 값입니다. "해결 방법" 표는 공식 문서와 AWS(Amazon Web Services) 블로그를 바탕으로 정리했고, 표의 방법은 kube-fledged, stargz-snapshotter, Nydus를 빼고 모두 [I2](test-scenarios.md#i2)에서 노드 1대(P2P는 2대)로 직접 쟀습니다. 측정값은 표의 "[I2](test-scenarios.md#i2)" 열에 있습니다.
 
 ## 측정 결과 (I1)
 
@@ -24,13 +24,13 @@ p50·p90(50번째·90번째 백분위수)은 Pod별 "Pod 생성 → 컨테이너
 | 32 | 294s | 360s | **498s** | 275s | 278s | **282s** |
 | 64 | 346s | 437s | **712s** | 274s | 276s | **279s** |
 | 128 | 456s | 625s | **789s** | 273s | 276s | **279s** |
-| 미리 받아 둔 노드 8대 (I1c) | | | **1s** | | | |
+| 미리 받아 둔 노드 8대 ([I1c](test-scenarios.md#i1c)) | | | **1s** | | | |
 
 - **NAT gateway 경로는 32대부터 늘어집니다.** 128대에서는 gang 시작 시간이 789초(13분)였고, 노드당 평균 속도는 약 22MB/s까지 떨어졌습니다. 전체 합계는 약 2.8GB/s(22Gbps)로 NAT gateway 상한(100Gbps)보다 훨씬 낮았습니다. 그래서 NAT gateway 공인 IP **하나**로 몰리는 요청을 public ECR이나 그 앞단이 제한하는 것으로 보입니다(추정).
 - **VPC endpoint 경로는 128대까지 그대로입니다.** 노드 수와 관계없이 gang 시작 시간이 277~282초였습니다.
 - **노드 하나의 상한은 약 275초(10.2GB, 약 37MB/s)입니다.** 경로와 노드 수에 상관없이 같습니다. 이 값은 노드 안에서 정해집니다. layer를 받아 압축을 풀고 gp3 디스크(125 MiB/s)에 쓰는 과정입니다. 이보다 빠르게 하려면 SOCI parallel pull, 더 빠른 디스크(instance store NVMe(Non-Volatile Memory Express), gp3 throughput 상향), 미리 받아 두기가 필요합니다.
-- **미리 받아 두면 1초 안에 시작합니다**(I1c).
-- **노드 1대만 받을 때(I1a)** 는 8.5GB 이미지로 219~221초였습니다. 한 노드(ip-192-168-100-32)만 296초였는데, 같은 노드가 두 번 모두 느렸습니다. 다른 테스트 Pod가 함께 돌던 기존 노드라서 그런 것으로 보입니다(원인 미확인). 처음 8대 측정(I1b, 기존 노드)이 377초로 느렸던 것도 같은 이유입니다. 새 노드로 다시 재니 281초였습니다.
+- **미리 받아 두면 1초 안에 시작합니다**([I1c](test-scenarios.md#i1c)).
+- **노드 1대만 받을 때([I1a](test-scenarios.md#i1a))** 는 8.5GB 이미지로 219~221초였습니다. 한 노드(ip-192-168-100-32)만 296초였는데, 같은 노드가 두 번 모두 느렸습니다. 다른 테스트 Pod가 함께 돌던 기존 노드라서 그런 것으로 보입니다(원인 미확인). 처음 8대 측정([I1b](test-scenarios.md#i1b), 기존 노드)이 377초로 느렸던 것도 같은 이유입니다. 새 노드로 다시 재니 281초였습니다.
 - **Kueue `waitForPodsReady.timeout`은 2분이면 모자랍니다.** 이 이미지는 cold 노드에서 최소 4.5분이 걸립니다. NAT gateway 경로 128대에서는 13분이었습니다.
 
 로그: [NAT gateway 16~128대, 8대](../results/i1-image-pull/i1-image-pull-scale.md) · [VPC endpoint 8~128대](../results/i1-image-pull/i1-image-pull-scale-vpce.md) · [노드 1대, 미리 받아 둔 경우](../results/i1-image-pull/i1-image-pull-cold.md) · [첫 측정](../results/i1-image-pull/i1-image-pull-run1.md) · 스크립트 [i1-image-pull.sh](../scripts/i1-image-pull.sh), [vpc-endpoints-ecr.sh](../infra/vpc-endpoints-ecr.sh)
@@ -44,7 +44,7 @@ p50·p90(50번째·90번째 백분위수)은 Pod별 "Pod 생성 → 컨테이너
 아래 "해결 방법" 표의 방법을 하나씩 켜고, **새 노드 1대**(P2P는 2대)에서 같은 이미지를 받았습니다.
 
 조건
-- 이미지: I1과 같은 `pytorch-training:2.5.1-gpu-py311-cu124-ubuntu22.04-ec2`(압축 10.2GB)를 private ECR(`i2/pytorch-training`)에 복사했습니다. 경로는 VPC endpoint입니다.
+- 이미지: [I1](test-scenarios.md#i1)과 같은 `pytorch-training:2.5.1-gpu-py311-cu124-ubuntu22.04-ec2`(압축 10.2GB)를 private ECR(`i2/pytorch-training`)에 복사했습니다. 경로는 VPC endpoint입니다.
 - 노드: 모두 AZ 2a. 기본은 **m6i.xlarge**(vCPU 4, 16GiB), gp3 80GB 기본값(3000 IOPS, 125 MiB/s)입니다.
   - AMI(Amazon Machine Image)는 EKS AL2023 2023.12.20261219(containerd 2.3.7, soci-snapshotter 0.16.1)와 Bottlerocket(Kubernetes 1.35)을 썼습니다.
   - m5.xlarge는 [EBS 대역폭](https://docs.aws.amazon.com/ec2/latest/instancetypes/gp.html#gp_storage-ebs)이 기본 143.75 MB/s(최대 593.75 MB/s)라서, gp3를 1000 MiB/s로 올려도 instance가 막습니다. 그래서 디스크 비교는 m6i.xlarge(기본 156.25, 최대 1,250 MB/s)와 m6id.xlarge(+ NVMe instance store 237GB)로 했습니다.
@@ -54,7 +54,7 @@ p50·p90(50번째·90번째 백분위수)은 Pod별 "Pod 생성 → 컨테이너
 
 | # | 방법 | 결과 | 기준(2) 대비 |
 |---|---|---|---|
-| 1 | 기준: m5.xlarge, gp3 기본값 (I1과 같은 노드) | 270s | |
+| 1 | 기준: m5.xlarge, gp3 기본값 ([I1](test-scenarios.md#i1)과 같은 노드) | 270s | |
 | 2 | **기준: m6i.xlarge, gp3 기본값** | **257s** | |
 | 3 | 디스크: gp3 throughput 1000 MiB/s, 16000 IOPS | 148s | 1.7배 빠름 |
 | 4 | 디스크: m6id.xlarge instance store NVMe RAID0 | 195s | 1.3배 빠름 |
@@ -76,7 +76,7 @@ p50·p90(50번째·90번째 백분위수)은 Pod별 "Pod 생성 → 컨테이너
 해석
 - **노드 하나에서는 디스크가 병목입니다.** gp3 기본값(125 MiB/s)에서는 SOCI parallel pull을 켜도 빨라지지 않았습니다(277s). 디스크만 올리면 1.7배(148s)였고, **SOCI parallel pull과 gp3 1000 MiB/s를 함께 쓰면 4.1배(62s)** 였습니다. AWS 블로그가 두 가지를 함께 권장하는 이유입니다.
 - **m6id.xlarge의 NVMe는 gp3 1000 MiB/s보다 느렸습니다**(195s, SOCI와 함께 201s). xlarge의 instance store는 237GB 한 개라 쓰기 성능이 작은 것으로 보입니다(추정, 디스크 단독 측정은 하지 않음). p5처럼 NVMe가 여러 개인 GPU 인스턴스는 다를 수 있습니다.
-- **ECR pull through cache, Spegel, Dragonfly는 노드 하나의 시간을 줄이지 않습니다.** 셋 다 "어디에서 받느냐"를 바꿀 뿐이고, 노드 안에서 압축을 풀고 디스크에 쓰는 시간은 그대로입니다. 효과는 registry나 NAT gateway가 병목일 때 나타납니다. I1의 NAT gateway 경로 128대(789s)가 그런 경우입니다. 이번에는 그 규모로 재지 않았습니다.
+- **ECR pull through cache, Spegel, Dragonfly는 노드 하나의 시간을 줄이지 않습니다.** 셋 다 "어디에서 받느냐"를 바꿀 뿐이고, 노드 안에서 압축을 풀고 디스크에 쓰는 시간은 그대로입니다. 효과는 registry나 NAT gateway가 병목일 때 나타납니다. [I1](test-scenarios.md#i1)의 NAT gateway 경로 128대(789s)가 그런 경우입니다. 이번에는 그 규모로 재지 않았습니다.
   - Spegel: 둘째 노드의 Spegel metric이 `spegel_mirror_requests_total{cache="hit"} 46`이었습니다. layer 46개를 모두 첫 노드에서 받았습니다.
   - Dragonfly: ECR에서는 seed peer만 10.4GB를 받았습니다(`BACK_TO_SOURCE`). 두 노드는 각각 10.4GB를 모두 peer에서 받았습니다(`REMOTE_PEER`). 대신 dfdaemon이 받은 조각을 자기 저장소(노드 디스크)에 한 번 더 써서 더 느렸습니다.
 - **미리 받아 두는 방법(11, 14b)은 학습 Pod 시작을 0~5초로 줄입니다.**
@@ -171,7 +171,7 @@ ROLE=i2-gp3hi IMAGE=$REG/i2/pytorch-training:2.5.1-gpu-py311-cu124-ubuntu22.04-e
 kubectl describe pod <pod> | grep -E 'Pulling|Pulled'
 ```
 
-VPC endpoint와 private ECR로 복사 (I1과 같음)
+VPC endpoint와 private ECR로 복사 ([I1](test-scenarios.md#i1)과 같음)
 
 ```bash
 ./infra/vpc-endpoints-ecr.sh create          # ecr.api, ecr.dkr interface endpoint + S3 gateway endpoint
@@ -372,6 +372,37 @@ kubectl apply -f manifests/i2/weights.yaml          # static provisioning PV/PVC
 ./scripts/i2-weights.sh s3cp; ./scripts/i2-weights.sh mp; ./scripts/i2-weights.sh fsx
 ```
 
+## 단계별 시간 (I3)
+
+이미지 pull은 **다운로드 → 압축 해제(gunzip) → 디스크 쓰기(snapshot)** 세 단계입니다. [I2](test-scenarios.md#i2)에서 "노드 하나에서는 디스크가 병목"이라고 했는데, 단계를 하나씩 따로 재서 어느 단계가 얼마나 걸리는지 확인했습니다([I3](test-scenarios.md#i3)).
+
+- 인스턴스: m6i.xlarge 4대, AL2023, containerd 2.3.7(`ctr`), 경로는 internet gateway([I2](test-scenarios.md#i2)의 VPC endpoint와 다름)
+- 디스크: gp3 기본값(3000 IOPS(Input/Output Operations Per Second), 125 MiB/s)과 gp3 16000 IOPS / 1000 MiB/s
+- 이미지: [I2](test-scenarios.md#i2)와 같은 `pytorch-training`(layer 43개, 압축 10.21GB, 압축을 풀면 20.01GB)
+- 스크립트: [scripts/i3-pull-stages.sh](../scripts/i3-pull-stages.sh), 로그: [stages.md](../results/i3-pull-stages/stages.md)
+
+| 단계 | gp3 125 MiB/s | gp3 1000 MiB/s | 무엇을 쟀나 |
+|---|---|---|---|
+| 1. 네트워크만 | 62.7s | 62.0s | layer blob을 registry에서 받아 버림(`curl` 동시 3개, containerd 기본 `max_concurrent_downloads`와 같음). 약 165 MB/s |
+| 2. 다운로드 + 저장 | **77.6s** | 66.6s | `ctr content fetch`: 압축된 blob 10.21GB를 content store에 씀 |
+| 3. unpack | **210.5s** | **171.9s** | content가 이미 있는 상태에서 `ctr images pull`: 압축 해제 + snapshot(overlayfs)에 20GB 쓰기 |
+| 4. 압축 해제만 | 132.1s | 132.5s | `gzip -dc`로 layer를 차례로 풀어 버림(CPU 코어 1개) |
+| 5. 디스크 쓰기만 | **151.6s** | 62.7s | 압축을 푼 크기(19,085 MiB)만큼 `dd oflag=direct` |
+| 2 + 3 | 288.1s | 238.5s | |
+| 한 번에 pull | 280.9s | 231.4s | `ctr images pull` 한 번(다른 인스턴스, 같은 조건) |
+
+**해석**
+
+- **gp3 기본값에서는 디스크가 모든 단계를 막습니다.** 압축된 blob 10.21GB를 쓰는 데 77.6초(125 MiB/s로 쓰면 약 78초), 압축을 푼 20GB를 쓰는 데 151.6초입니다. pull 한 번에 디스크에 약 30GB를 쓰므로 125 MiB/s에서는 네트워크(62초)가 아무리 빨라도 약 230초 밑으로 내려가지 않습니다. [I2](test-scenarios.md#i2)의 기준 257초와 SOCI parallel pull + gp3 기본값 277초가 이 값 근처인 이유입니다.
+- **디스크를 1000 MiB/s로 올리면 압축 해제가 다음 병목입니다.** 20GB 쓰기는 62.7초로 줄지만, gzip은 layer마다 CPU 코어 1개로 풀어서 132초가 걸립니다. unpack(171.9초)이 압축 해제만(132초)보다 조금 긴 정도라, 이 조건에서는 CPU가 시간을 정합니다. [I2](test-scenarios.md#i2)의 gp3 1000 MiB/s 148초도 이 132초 근처입니다.
+- **SOCI parallel pull + gp3 1000 MiB/s([I2](test-scenarios.md#i2) 62초)는 네트워크 시간(62초)과 같습니다.** [SOCI parallel pull](https://github.com/awslabs/soci-snapshotter/blob/main/docs/parallel-mode.md)은 layer 여러 개를 동시에 풀 수 있고(`max_concurrent_unpacks_per_image`), 풀고 난 압축 blob을 지울 수 있습니다(`discard_unpacked_layers`). 그래서 코어 1개의 132초 한계가 없어지고, 디스크도 CPU도 막지 않으면 다운로드 시간만 남는 것으로 보입니다. [I2](test-scenarios.md#i2)와 I3의 값을 맞춰 본 해석입니다. EKS AMI의 `FastImagePull`이 이 값을 무엇으로 두는지, SOCI의 단계별 시간은 따로 확인하지 않았습니다.
+- **`ctr images pull`은 다운로드와 unpack을 거의 겹치지 않았습니다.** 한 번에 pull한 시간이 2 + 3과 거의 같습니다(280.9 ≈ 288.1, 231.4 ≈ 238.5).
+
+> [!NOTE]
+> [I3](test-scenarios.md#i3)의 `ctr` 값은 [I2](test-scenarios.md#i2)의 kubelet(CRI(Container Runtime Interface)) 값과 바로 비교하지 않습니다. 쓴 도구(`ctr` vs CRI), AMI(일반 AL2023 + dnf containerd vs EKS AL2023 AMI), 경로(internet gateway vs VPC endpoint)가 다릅니다. 실제로 gp3 1000 MiB/s에서 kubelet은 148초, `ctr`은 231초였습니다. I3에서는 **어느 단계가 병목인지**만 봅니다.
+
+**그래서 노드 하나를 빠르게 하려면** 디스크 처리량(gp3 `volumeThroughput`)과 압축 해제 병렬화(SOCI parallel pull)를 **함께** 올려야 합니다. 하나만 올리면 다른 하나가 막습니다. 이미지를 작게 만드는 방법([I2-16](test-scenarios.md#i2-16), 67초)은 세 단계의 양을 모두 줄입니다.
+
 ## 왜 문제인가
 
 - **gang scheduling에서는 가장 늦은 Pod가 시작 시간을 정합니다.** Pod 64개가 모두 떠야 학습이 시작되므로, 이미지를 가장 늦게 받은 노드 하나가 전체를 기다리게 합니다. 그동안 먼저 뜬 Pod는 GPU(Graphics Processing Unit)를 잡은 채 기다립니다.
@@ -388,15 +419,15 @@ kubectl apply -f manifests/i2/weights.yaml          # static provisioning PV/PVC
 
 ## 해결 방법
 
-| 방향 | 방법 | 효과 | 주의 | I2 (노드 1대, 기준 257s) |
+| 방향 | 방법 | 효과 | 주의 | [I2](test-scenarios.md#i2) (노드 1대, 기준 257s) |
 |---|---|---|---|---|
 | **이미지를 작게** | multi-stage build, 불필요한 패키지 제거, 자주 바뀌는 코드는 마지막 layer에 | 받는 양 자체가 줄어듭니다. base layer를 팀끼리 같이 쓰면 노드에 이미 있는 layer는 다시 받지 않습니다 | 빌드 규칙을 맞춰야 합니다 | slim image 3.07GB: **67s** (16) |
 | | **모델 가중치와 데이터는 이미지 밖에** 둡니다: [Mountpoint for Amazon S3 CSI driver](https://github.com/awslabs/mountpoint-s3-csi-driver), [Amazon FSx for Lustre](https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html) | 이미지가 수 GB 줄어듭니다. 데이터는 학습 중에 병렬로 읽습니다 | 스토리지 구성이 필요합니다 | 10 GiB: Mountpoint **9s**, FSx 첫 읽기 63s / 다음 18s, `aws s3 cp` 68s (17) |
-| **가까운 곳에서 받기** | 같은 리전의 Amazon ECR(Elastic Container Registry) + [VPC(Virtual Private Cloud) endpoint](https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html)(`ecr.api`, `ecr.dkr`, S3 gateway endpoint) | NAT gateway를 지나지 않습니다. ECR layer는 S3에서 내려오므로 S3 gateway endpoint가 필요합니다 | 가장 먼저 할 일입니다. **I1에서 128대까지 시간이 늘지 않음을 확인**(NAT gateway 경로는 128대에서 2.8배 느림) | 모든 I2 측정이 이 경로 |
+| **가까운 곳에서 받기** | 같은 리전의 Amazon ECR(Elastic Container Registry) + [VPC(Virtual Private Cloud) endpoint](https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html)(`ecr.api`, `ecr.dkr`, S3 gateway endpoint) | NAT gateway를 지나지 않습니다. ECR layer는 S3에서 내려오므로 S3 gateway endpoint가 필요합니다 | 가장 먼저 할 일입니다. **[I1](test-scenarios.md#i1)에서 128대까지 시간이 늘지 않음을 확인**(NAT gateway 경로는 128대에서 2.8배 느림) | 모든 [I2](test-scenarios.md#i2) 측정이 이 경로 |
 | | [ECR pull through cache](https://docs.aws.amazon.com/AmazonECR/latest/userguide/pull-through-cache.html) | Docker Hub, NGC 같은 외부 이미지를 처음 한 번만 받고 이후에는 ECR에서 받습니다 | ECR 기능입니다. upstream은 ECR Public, Kubernetes registry, Quay(인증 불필요), Docker Hub, GitHub·GitLab·Azure Container Registry, Chainguard(Secrets Manager 인증 필요), 다른 계정 ECR입니다. 노드 역할에 `ecr:CreateRepository`가 필요합니다(eksctl 기본 역할에 없음). VPC endpoint만 있는 환경이어도 첫 pull에는 인터넷 경로가 필요할 수 있습니다(문서) | miss 255s / hit 264s: 빨라지지 않음 (10) |
 | **노드끼리 나눠 받기 (P2P, Peer-to-Peer)** | [Dragonfly](https://d7y.io/) | 한 노드가 받은 layer 조각을 다른 노드가 바로 가져갑니다. 노드 수가 많을수록 registry로 나가는 트래픽이 줄어듭니다 | 별도 구성 요소(scheduler, seed peer)를 운영해야 합니다 | 363s / 428s: peer에서 받았지만 디스크에 한 번 더 써서 느려짐 (13) |
 | | [Spegel](https://github.com/spegel-org/spegel) | 노드의 containerd 캐시를 클러스터 안 mirror로 공유합니다. 상태를 저장하지 않아 구성이 단순합니다 | README에 "API가 바뀔 수 있고 지원은 best-effort, 홈랩과 개인 사용자 중심"이라고 적혀 있습니다. AL2023에서는 containerd 설정을 바꿔야 합니다 | 260s / 254s: peer에서 받았지만 디스크가 병목이라 그대로 (12) |
-| **미리 받아 두기** | DaemonSet으로 pre-pull, 또는 [kube-fledged](https://github.com/senthilrch/kube-fledged) | 학습 Job이 오기 전에 노드 캐시를 채웁니다. Job은 바로 시작됩니다(**I1c: 1초**) | 이미지 버전이 바뀔 때마다 다시 받아야 합니다 | 노드가 들어오고 270초 뒤부터 학습 Pod **0~1s** (11) |
+| **미리 받아 두기** | DaemonSet으로 pre-pull, 또는 [kube-fledged](https://github.com/senthilrch/kube-fledged) | 학습 Job이 오기 전에 노드 캐시를 채웁니다. Job은 바로 시작됩니다(**[I1c](test-scenarios.md#i1c): 1초**) | 이미지 버전이 바뀔 때마다 다시 받아야 합니다 | 노드가 들어오고 270초 뒤부터 학습 Pod **0~1s** (11) |
 | | 이미지가 들어 있는 **EBS 스냅샷을 노드 data volume으로** 사용 ([Bottlerocket data volume](https://aws.amazon.com/blogs/containers/reduce-container-startup-time-on-amazon-eks-with-bottlerocket-data-volume/)) | 노드가 뜨는 순간 이미지가 있습니다. [EKS best practices](https://docs.aws.amazon.com/eks/latest/best-practices/aiml-performance.html)에서 권장합니다 | 스냅샷 갱신 파이프라인이 필요합니다. snapshot에서 만든 volume은 처음 읽을 때 느립니다 | 컨테이너 **5s**, 첫 `import torch` 75s → FSR을 켜면 0s, 6.2s (14b, 14c) |
 | **빨리 받기** | [SOCI(Seekable OCI) parallel pull mode](https://aws.amazon.com/blogs/containers/introducing-seekable-oci-parallel-pull-mode-for-amazon-eks/) | layer 하나를 HTTP range 요청 여러 개로 나눠 받고, 압축 해제도 병렬로 합니다. 블로그 예에서 10.7GB 이미지가 1분 53초 → 45초. 최신 EKS AL2023, Bottlerocket AMI(Amazon Machine Image)에 들어 있습니다 | 디스크가 병목이 되지 않게 EBS 1000 MiB/s, 16K IOPS 이상이나 instance store NVMe를 권장합니다 | gp3 기본값 277s(효과 없음), **gp3 1000 MiB/s와 함께 62s** (5, 6) |
 | | kubelet [`serializeImagePulls: false`](https://kubernetes.io/docs/concepts/containers/images/), `maxParallelImagePulls` | 한 노드에서 여러 이미지(sidecar 포함)를 동시에 받습니다 | 이미지 하나를 빨리 받게 해 주지는 않습니다 | 한 Pod 안의 컨테이너는 설정과 관계없이 차례로 받음. Pod 2개는 병렬이어도 끝나는 시간이 같음 (8, 9) |
@@ -407,9 +438,9 @@ kubectl apply -f manifests/i2/weights.yaml          # static provisioning PV/PVC
 
 1. **ECR을 같은 리전에 두고 VPC endpoint를 연결합니다.** NAT gateway를 피합니다. 외부 이미지는 pull through cache로 받습니다.
 2. **이미지에서 모델 가중치와 데이터를 빼고**, base layer를 표준화합니다.
-3. **학습 노드 그룹에 SOCI parallel pull mode를 켜고 디스크를 함께 올립니다**(gp3 1000 MiB/s, 16000 IOPS 또는 빠른 NVMe). I2에서 둘을 함께 쓸 때만 4.1배(257s → 62s)였고, 하나만 쓰면 효과가 없거나(SOCI만, 277s) 작았습니다(디스크만, 148s). instance store NVMe는 instance마다 성능이 달라서 직접 재 봐야 합니다(m6id.xlarge는 gp3 1000 MiB/s보다 느렸음).
+3. **학습 노드 그룹에 SOCI parallel pull mode를 켜고 디스크를 함께 올립니다**(gp3 1000 MiB/s, 16000 IOPS 또는 빠른 NVMe). [I2](test-scenarios.md#i2)에서 둘을 함께 쓸 때만 4.1배(257s → 62s)였고, 하나만 쓰면 효과가 없거나(SOCI만, 277s) 작았습니다(디스크만, 148s). instance store NVMe는 instance마다 성능이 달라서 직접 재 봐야 합니다(m6id.xlarge는 gp3 1000 MiB/s보다 느렸음).
 4. 자주 쓰는 학습 이미지는 **EBS 스냅샷이나 DaemonSet으로 미리 받아 둡니다.** 학습 전용 노드 그룹이라면 효과가 가장 큽니다. DaemonSet은 노드가 들어온 뒤 받는 시간만큼 늦습니다. EBS snapshot은 첫 읽기가 느리므로 Fast Snapshot Restore를 함께 씁니다(EKS managed node group에서는 launch template의 `VolumeInitializationRate`가 빠짐).
-5. 노드가 수백 대이고 registry 쪽 대역폭이 계속 병목이면 **Dragonfly나 Spegel 같은 P2P 배포를 추가합니다.** 노드 하나의 pull 시간은 줄지 않고(I2), registry로 나가는 양이 줄어듭니다.
+5. 노드가 수백 대이고 registry 쪽 대역폭이 계속 병목이면 **Dragonfly나 Spegel 같은 P2P 배포를 추가합니다.** 노드 하나의 pull 시간은 줄지 않고([I2](test-scenarios.md#i2)), registry로 나가는 양이 줄어듭니다.
 6. Kueue를 쓰면 `waitForPodsReady.timeout`을 실제 pull 시간에 맞춰 늘립니다. Volcano와 KAI는 Pod를 bind한 뒤의 pull 시간 때문에 Job을 evict하지는 않습니다. 다만 먼저 뜬 Pod가 GPU를 잡고 기다리는 것은 같습니다.
 
 > [!TIP]
@@ -421,18 +452,18 @@ kubectl apply -f manifests/i2/weights.yaml          # static provisioning PV/PVC
 > 2026-12-30에 AWS Korea 기술 블로그(`aws.amazon.com/ko/blogs/tech`)를 검색했지만, 이 문서의 주제(이미지 pull 가속, 이미지 캐싱, 모델 로딩)를 다룬 한국어 글은 찾지 못했습니다. 아래는 AWS 영어 블로그와 문서입니다. 일본어 번역이 있는 글은 함께 적었습니다.
 
 SOCI(Seekable OCI)
-- [Introducing Seekable OCI Parallel Pull mode for Amazon EKS](https://aws.amazon.com/blogs/containers/introducing-seekable-oci-parallel-pull-mode-for-amazon-eks/): parallel pull mode. 약 10GB vLLM 이미지가 1분 52.9초 → 45.1초 (I2-5~7)
-- [Under the hood: Lazy Loading Container Images with Seekable OCI and AWS Fargate](https://aws.amazon.com/blogs/containers/under-the-hood-lazy-loading-container-images-with-seekable-oci-and-aws-fargate/) ([일본어](https://aws.amazon.com/jp/blogs/news/under-the-hood-lazy-loading-container-images-with-seekable-oci-and-aws-fargate/)): snapshotter와 lazy loading의 동작 원리 (I2-15)
+- [Introducing Seekable OCI Parallel Pull mode for Amazon EKS](https://aws.amazon.com/blogs/containers/introducing-seekable-oci-parallel-pull-mode-for-amazon-eks/): parallel pull mode. 약 10GB vLLM 이미지가 1분 52.9초 → 45.1초 ([I2-5](test-scenarios.md#i2-5)~7)
+- [Under the hood: Lazy Loading Container Images with Seekable OCI and AWS Fargate](https://aws.amazon.com/blogs/containers/under-the-hood-lazy-loading-container-images-with-seekable-oci-and-aws-fargate/) ([일본어](https://aws.amazon.com/jp/blogs/news/under-the-hood-lazy-loading-container-images-with-seekable-oci-and-aws-fargate/)): snapshotter와 lazy loading의 동작 원리 ([I2-15](test-scenarios.md#i2-15))
 - [AWS Fargate Enables Faster Container Startup using Seekable OCI](https://aws.amazon.com/blogs/aws/aws-fargate-enables-faster-container-startup-using-seekable-oci/) ([일본어](https://aws.amazon.com/jp/blogs/news/aws-fargate-enables-faster-container-startup-using-seekable-oci/))
 - [Improving Amazon ECS deployment consistency with SOCI Index Manifest v2](https://aws.amazon.com/jp/blogs/news/improving-amazon-ecs-deployment-consistency-with-soci-index-manifest-v2/) (일본어): `soci convert`로 만드는 index manifest v2
 - [Reducing container cold start times using SOCI index on DLAMI and DLC](https://aws.amazon.com/blogs/machine-learning/reducing-container-cold-start-times-using-soci-index-on-dlami-and-dlc/): Deep Learning Containers에 SOCI index
 - [Start Spring Boot applications faster on AWS Fargate using SOCI](https://aws.amazon.com/blogs/containers/start-spring-boot-applications-faster-on-aws-fargate-using-soci/)
 
 미리 받아 두기(EBS snapshot, pre-pull)
-- [Reduce container startup time on Amazon EKS with Bottlerocket data volume](https://aws.amazon.com/blogs/containers/reduce-container-startup-time-on-amazon-eks-with-bottlerocket-data-volume/) ([일본어](https://aws.amazon.com/jp/blogs/news/reduce-container-startup-time-on-amazon-eks-with-bottlerocket-data-volume/)): Bottlerocket data volume snapshot (I2-14b, 14c)
+- [Reduce container startup time on Amazon EKS with Bottlerocket data volume](https://aws.amazon.com/blogs/containers/reduce-container-startup-time-on-amazon-eks-with-bottlerocket-data-volume/) ([일본어](https://aws.amazon.com/jp/blogs/news/reduce-container-startup-time-on-amazon-eks-with-bottlerocket-data-volume/)): Bottlerocket data volume snapshot ([I2-14b](test-scenarios.md#i2-14b), 14c)
 - [aws-samples/bottlerocket-images-cache](https://github.com/aws-samples/bottlerocket-images-cache): snapshot을 만드는 `snapshot.sh`
 - [AI on EKS: Preload container images into Bottlerocket data volumes with EBS Snapshots](https://awslabs.github.io/ai-on-eks/docs/guidance/container-startup-time/accelerate-pull-process/prefecthing-images-on-br): Karpenter EC2NodeClass `blockDeviceMappings`에 snapshot 지정
-- [Start Pods faster by prefetching images](https://aws.amazon.com/blogs/containers/start-pods-faster-by-prefetching-images/) ([일본어](https://aws.amazon.com/jp/blogs/news/start-pods-faster-by-prefetching-images/)): ECR push 이벤트(EventBridge) → Systems Manager로 노드에 pre-pull (I2-11과 같은 방향)
+- [Start Pods faster by prefetching images](https://aws.amazon.com/blogs/containers/start-pods-faster-by-prefetching-images/) ([일본어](https://aws.amazon.com/jp/blogs/news/start-pods-faster-by-prefetching-images/)): ECR push 이벤트(EventBridge) → Systems Manager로 노드에 pre-pull ([I2-11](test-scenarios.md#i2-11)과 같은 방향)
 - [Speeding up Windows container launch times with EC2 Image Builder and image cache strategy](https://aws.amazon.com/blogs/containers/speeding-up-windows-container-launch-times-with-ec2-image-builder-and-image-cache-strategy/): 이미지를 넣은 custom AMI
 
 이미지와 모델 캐싱 전반
@@ -442,8 +473,8 @@ SOCI(Seekable OCI)
 
 공식 문서
 - [EKS best practices: AI/ML 성능(Application scaling and performance)](https://docs.aws.amazon.com/eks/latest/best-practices/aiml-performance.html), [AI/ML 스토리지](https://docs.aws.amazon.com/eks/latest/best-practices/aiml-storage.html)
-- [nodeadm](https://awslabs.github.io/amazon-eks-ami/nodeadm/): `FastImagePull`, `localStorage` 설정 (I2-4~7, 15)
-- [EBS Fast Snapshot Restore](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-fast-snapshot-restore.html), [EBS volume 초기화](https://docs.aws.amazon.com/ebs/latest/userguide/initalize-volume.html) (I2-14b, 14c)
-- [ECR pull through cache](https://docs.aws.amazon.com/AmazonECR/latest/userguide/pull-through-cache.html) (I2-10)
-- [Mountpoint for Amazon S3 CSI driver](https://github.com/awslabs/mountpoint-s3-csi-driver), [FSx for Lustre](https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html) (I2-17)
+- [nodeadm](https://awslabs.github.io/amazon-eks-ami/nodeadm/): `FastImagePull`, `localStorage` 설정 ([I2-4](test-scenarios.md#i2-4)~7, 15)
+- [EBS Fast Snapshot Restore](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-fast-snapshot-restore.html), [EBS volume 초기화](https://docs.aws.amazon.com/ebs/latest/userguide/initalize-volume.html) ([I2-14b](test-scenarios.md#i2-14b), 14c)
+- [ECR pull through cache](https://docs.aws.amazon.com/AmazonECR/latest/userguide/pull-through-cache.html) ([I2-10](test-scenarios.md#i2-10))
+- [Mountpoint for Amazon S3 CSI driver](https://github.com/awslabs/mountpoint-s3-csi-driver), [FSx for Lustre](https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html) ([I2-17](test-scenarios.md#i2-17))
 - [SageMaker: SOCI-indexed images로 processing job 시작 단축](https://docs.aws.amazon.com/sagemaker/latest/dg/processing-job-soci-indexed-images.html)
