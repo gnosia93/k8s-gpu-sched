@@ -132,12 +132,13 @@ operator의 reconcile 로직은 다음과 같습니다([scripts/deadline-priorit
 
 gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 학습 시작 시간을 정합니다.** 노드 64대가 10GB 이미지를 동시에 받으면 640GB가 registry에서 한꺼번에 나갑니다. 그런데 비교한 스케줄러(Kueue, Volcano, KAI) 중 이미지 다운로드를 줄여 주는 것은 없습니다. kube-scheduler의 `ImageLocality`도 점수만 조금 더 줄 뿐이고, Kueue TAS가 노드를 고정하면 그마저 영향이 없습니다. 그래서 **registry, 노드, 이미지 쪽에서 풀어야 합니다.**
 
-| 순서 | 방법 | 효과 | 측정 ([I2](docs/test-scenarios.md#i2), 새 노드 1대, 기준 257s) |
+| 순서 | 방법 | 효과 | 측정 ([I2](docs/test-scenarios.md#i2), 새 노드 1대, 10.2GB 이미지, "Pod 생성 → 컨테이너 시작") |
 |---|---|---|---|
+| 기준 | **아무것도 적용하지 않음**: m6i.xlarge, gp3 기본값(3000 IOPS, 125 MiB/s), EKS AL2023 기본 containerd, private ECR + VPC endpoint | - | **257s** (m5.xlarge는 270s) |
 | 1 | 같은 리전 Amazon ECR(Elastic Container Registry) + VPC(Virtual Private Cloud) endpoint, 외부 이미지는 ECR pull through cache | NAT gateway 대역폭과 비용을 피합니다 | 노드 128대까지 시간이 늘지 않음([I1](docs/test-scenarios.md#i1)). pull through cache는 노드 하나의 시간을 바꾸지 않음(255s) |
-| 2 | 이미지를 작게, 모델 가중치와 데이터는 이미지 밖(S3, FSx for Lustre)으로 | 받는 양 자체가 줄어듭니다 | slim image 3.07GB: **67s**. weight 10 GiB: Mountpoint for Amazon S3 **9s**, FSx 63s → 18s |
-| 3 | SOCI(Seekable OCI) parallel pull mode + **빠른 디스크**(gp3 1000 MiB/s 또는 NVMe) | 이미지 한 개를 병렬로 받고 풉니다 | **함께 쓰면 62s(4.1배)**. SOCI만 277s, 디스크만 148s |
-| 4 | 학습 이미지 미리 받기(EBS 스냅샷 data volume, DaemonSet pre-pull) | Job이 오기 전에 노드에 이미지가 있습니다 | DaemonSet: 노드가 들어오고 270s 뒤부터 0~1s. EBS snapshot: 컨테이너 5s지만 첫 읽기가 느림(`import torch` 75s), Fast Snapshot Restore를 켜면 0s, 6.2s |
+| 2 | 이미지를 작게, 모델 가중치와 데이터는 이미지 밖(S3, FSx for Lustre)으로 | 받는 양 자체가 줄어듭니다 | slim image 3.07GB: **67s**(기준 257s의 약 1/4).<br>모델 weight 10 GiB를 Pod에서 끝까지 읽는 시간: [Mountpoint for Amazon S3](docs/image-pull.md#mountpoint-for-amazon-s3란) **9s**, FSx for Lustre 첫 읽기 63s / 다음 18s, `aws s3 cp`로 노드 디스크에 받기 68s |
+| 3 | SOCI(Seekable OCI) parallel pull mode + **빠른 디스크**(gp3 1000 MiB/s 또는 NVMe) | 이미지 한 개를 병렬로 받고 풉니다 | 기준 257s →<br>SOCI parallel pull만: 277s(효과 없음)<br>디스크만(gp3 1000 MiB/s): 148s<br>**둘 다: 62s(4.1배 빠름)** |
+| 4 | 학습 이미지 미리 받기(EBS 스냅샷 data volume, DaemonSet pre-pull) | Job이 오기 전에 노드에 이미지가 있습니다 | **DaemonSet pre-pull**: 노드가 들어온 뒤 DaemonSet이 이미지를 받는 데 270s. 그 뒤에 온 학습 Pod는 **0~1s**에 시작<br>**EBS snapshot**(Bottlerocket data volume): 노드가 뜰 때 이미지가 이미 있어 학습 Pod가 **5s**에 시작. 하지만 디스크를 처음 읽을 때 느려서 `import torch`가 75s(이미지를 직접 받은 노드에서는 2.1s)<br>**EBS snapshot + Fast Snapshot Restore**: 시작 **0s**, `import torch` **6.2s** |
 | 5 | 노드가 수백 대면 P2P(Peer-to-Peer) 배포(Dragonfly, Spegel) | 노드끼리 layer를 나눠 받아 registry 트래픽이 줄어듭니다 | peer에서 받았지만 노드 하나의 시간은 줄지 않음(Spegel 254s, Dragonfly 428s) |
 | - | Kueue `waitForPodsReady.timeout`을 가장 느린 pull 시간보다 길게 | 이미지를 받는 중인 gang이 timeout으로 evict되지 않습니다 | |
 

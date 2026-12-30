@@ -114,6 +114,44 @@ S3에 둔 10 GiB(safetensors 1.25 GiB × 8개)를 m6i.xlarge(네트워크 최대
 - FSx for Lustre에서 S3 경로는 그대로 보입니다(`ImportPath=s3://<bucket>/models` → `/models/demo/...`). Mountpoint는 `prefix models/`를 마운트 루트로 씁니다(`/demo/...`).
 - FSx for Lustre는 버전을 주지 않고 만들면 Lustre **2.10**으로 만들어졌습니다. 이 file system은 AL2023(kernel 6.12) 노드에서 마운트되지 않았습니다(`rc = -22`). 보안 그룹 규칙(FSx 보안 그룹 자기 자신 허용, 클러스터 보안 그룹에 FSx 보안 그룹 허용, TCP 988과 1018~1023)을 더해도 같았고, `--file-system-type-version 2.15`로 다시 만들자 바로 마운트됐습니다.
 
+#### Mountpoint for Amazon S3란
+
+> [!NOTE]
+> **[Mountpoint for Amazon S3](https://github.com/awslabs/mountpoint-s3)**: AWS가 만든 오픈소스 file client입니다. S3 bucket을 Linux 디렉터리처럼 마운트해서 `open`, `read` 같은 파일 연산으로 object를 읽게 해 줍니다. 큰 파일을 순서대로 읽을 때 S3에 요청을 여러 개 동시에 보내 처리량을 높이도록 만들어졌습니다. **[Mountpoint for Amazon S3 CSI driver](https://docs.aws.amazon.com/eks/latest/userguide/s3-csi.html)**는 이것을 Kubernetes volume(PersistentVolume)으로 쓰게 해 주는 CSI driver이고, EKS add-on(`aws-mountpoint-s3-csi-driver`)으로 설치합니다.
+
+**"9s"가 무엇을 잰 값인가.** Pod 안에서 마운트한 디렉터리의 safetensors 파일 8개(1.25 GiB × 8 = 10 GiB)를 동시에 `cat > /dev/null`로 끝까지 읽는 데 걸린 시간입니다([i2-weights.sh](../scripts/i2-weights.sh)). 약 1.1 GiB/s(약 9.5 Gbps)로, m6i.xlarge의 네트워크 최대치(12.5 Gbps)에 가깝습니다. 읽은 데이터는 노드 디스크에 쓰지 않으므로 gp3 125 MiB/s 제한을 받지 않습니다. `aws s3 cp`(68s)가 느린 것은 받는 속도가 아니라 노드 디스크에 10 GiB를 써야 하기 때문입니다. 다만 이 값은 **파일을 읽기만 한 시간**입니다. PyTorch가 weight를 GPU 메모리에 올리는 시간은 재지 않았습니다. 캐시를 켜지 않았기 때문에 두 번째 읽기(10s)도 S3에서 다시 받았습니다.
+
+**설정 순서** (이 저장소에서 쓴 방법, 명령은 아래 [명령어](#명령어)의 "모델 weight(17)")
+
+1. **IAM 권한**: CSI driver의 ServiceAccount `kube-system/s3-csi-driver-sa`에 bucket 읽기 권한(`s3:ListBucket`, `s3:GetObject`)을 줍니다. 여기서는 EKS Pod Identity association으로 줬습니다. 쓰기도 하려면 `s3:PutObject`, `s3:AbortMultipartUpload`, 지우려면 `s3:DeleteObject`가 더 필요합니다.
+2. **add-on 설치**: `eksctl create addon --name aws-mountpoint-s3-csi-driver`
+3. **PersistentVolume과 PersistentVolumeClaim**: static provisioning만 됩니다(bucket을 PV가 만들지 않고, 있는 bucket을 PV에 연결). [manifests/i2/weights.yaml](../manifests/i2/weights.yaml)의 `i2-weights-s3`입니다.
+
+   ```yaml
+   apiVersion: v1
+   kind: PersistentVolume
+   metadata: {name: i2-weights-s3}
+   spec:
+     capacity: {storage: 1200Gi}          # 필수 필드라 넣지만 Mountpoint는 쓰지 않음
+     accessModes: [ReadOnlyMany]
+     storageClassName: ""                 # static provisioning
+     claimRef: {namespace: i2-weights, name: weights-s3}
+     mountOptions: [region ap-northeast-2, prefix models/, read-only]   # bucket의 models/ 아래만 마운트
+     csi:
+       driver: s3.csi.aws.com
+       volumeHandle: i2-weights-s3        # 클러스터 안에서 유일한 아무 이름
+       volumeAttributes: {bucketName: <bucket>}
+   ```
+
+4. **Pod에서 마운트**: 보통 volume처럼 `persistentVolumeClaim.claimName: weights-s3`를 쓰고 `volumeMounts`로 `/w`에 붙입니다. 그러면 `s3://<bucket>/models/demo/x.safetensors`가 Pod 안에서 `/w/demo/x.safetensors`로 보입니다.
+
+**주의할 점** ([Mountpoint file system behavior](https://github.com/awslabs/mountpoint-s3/blob/main/doc/SEMANTICS.md), [CSI driver caching](https://github.com/awslabs/mountpoint-s3-csi-driver/blob/main/docs/CACHING.md))
+
+- **POSIX(Portable Operating System Interface) file system 기능을 모두 지원하지는 않습니다.** 새 파일을 순서대로 쓰는 것은 되지만 기존 파일을 고치거나 덧붙이는 것은 기본으로 안 됩니다(`--allow-overwrite`를 주면 통째로 다시 쓰기만 가능). 일반 bucket에서는 파일 rename, 디렉터리 삭제·rename, symbolic link와 hard link가 안 됩니다. 삭제는 `--allow-delete`가 있어야 합니다. 그래서 **weight와 데이터를 읽는 용도**에 맞고, 여러 노드가 같이 쓰는 checkpoint 디렉터리 같은 용도에는 FSx for Lustre가 맞습니다.
+- **캐시는 기본으로 꺼져 있습니다.** 같은 파일을 여러 번 읽으면 PV `volumeAttributes`에 `cache: emptyDir`(`cacheEmptyDirSizeLimit`로 크기 제한 권장, `cacheEmptyDirMedium: Memory`면 메모리) 또는 `cache: ephemeral`(EBS 같은 별도 volume)을 줍니다. metadata 캐시는 `mountOptions`의 `metadata-ttl`로 정합니다. 이 저장소에서는 캐시를 켜지 않았습니다.
+- 다른 사용자(uid)로 도는 컨테이너가 읽으려면 `mountOptions`에 `allow-other`나 `uid`/`gid`가 필요할 수 있습니다. 이번 측정은 busybox(root)라 넣지 않았습니다.
+- 학습 노드 여러 대가 같은 weight를 동시에 읽으면 노드마다 S3에서 따로 받습니다. 처리량은 S3가 받아 주지만, 요청 수가 많으면 S3 prefix당 요청 한도(GET 초당 5,500회)를 생각해야 합니다([S3 성능 가이드](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html)).
+
 #### Fast Snapshot Restore 비용과 켜고 끄는 시점
 
 **가격(서울):** [Fast Snapshot Restore(FSR)](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-fast-snapshot-restore.html)는 **DSU-hour(Data Services Unit-Hour)당 $0.855**입니다(AWS Price List API, `APN2-EBS:FastSnapshotRestore`).
@@ -421,14 +459,15 @@ kubectl apply -f manifests/i2/weights.yaml          # static provisioning PV/PVC
 
 | 방향 | 방법 | 효과 | 주의 | [I2](test-scenarios.md#i2) (노드 1대, 기준 257s) |
 |---|---|---|---|---|
+| **기준** | 아무것도 적용하지 않음(m6i.xlarge, gp3 기본값, EKS AL2023 기본 containerd, private ECR + VPC endpoint) | | | **257s** (2) |
 | **이미지를 작게** | multi-stage build, 불필요한 패키지 제거, 자주 바뀌는 코드는 마지막 layer에 | 받는 양 자체가 줄어듭니다. base layer를 팀끼리 같이 쓰면 노드에 이미 있는 layer는 다시 받지 않습니다 | 빌드 규칙을 맞춰야 합니다 | slim image 3.07GB: **67s** (16) |
 | | **모델 가중치와 데이터는 이미지 밖에** 둡니다: [Mountpoint for Amazon S3 CSI driver](https://github.com/awslabs/mountpoint-s3-csi-driver), [Amazon FSx for Lustre](https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html) | 이미지가 수 GB 줄어듭니다. 데이터는 학습 중에 병렬로 읽습니다 | 스토리지 구성이 필요합니다 | 10 GiB: Mountpoint **9s**, FSx 첫 읽기 63s / 다음 18s, `aws s3 cp` 68s (17) |
 | **가까운 곳에서 받기** | 같은 리전의 Amazon ECR(Elastic Container Registry) + [VPC(Virtual Private Cloud) endpoint](https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html)(`ecr.api`, `ecr.dkr`, S3 gateway endpoint) | NAT gateway를 지나지 않습니다. ECR layer는 S3에서 내려오므로 S3 gateway endpoint가 필요합니다 | 가장 먼저 할 일입니다. **[I1](test-scenarios.md#i1)에서 128대까지 시간이 늘지 않음을 확인**(NAT gateway 경로는 128대에서 2.8배 느림) | 모든 [I2](test-scenarios.md#i2) 측정이 이 경로 |
 | | [ECR pull through cache](https://docs.aws.amazon.com/AmazonECR/latest/userguide/pull-through-cache.html) | Docker Hub, NGC 같은 외부 이미지를 처음 한 번만 받고 이후에는 ECR에서 받습니다 | ECR 기능입니다. upstream은 ECR Public, Kubernetes registry, Quay(인증 불필요), Docker Hub, GitHub·GitLab·Azure Container Registry, Chainguard(Secrets Manager 인증 필요), 다른 계정 ECR입니다. 노드 역할에 `ecr:CreateRepository`가 필요합니다(eksctl 기본 역할에 없음). VPC endpoint만 있는 환경이어도 첫 pull에는 인터넷 경로가 필요할 수 있습니다(문서) | miss 255s / hit 264s: 빨라지지 않음 (10) |
 | **노드끼리 나눠 받기 (P2P, Peer-to-Peer)** | [Dragonfly](https://d7y.io/) | 한 노드가 받은 layer 조각을 다른 노드가 바로 가져갑니다. 노드 수가 많을수록 registry로 나가는 트래픽이 줄어듭니다 | 별도 구성 요소(scheduler, seed peer)를 운영해야 합니다 | 363s / 428s: peer에서 받았지만 디스크에 한 번 더 써서 느려짐 (13) |
 | | [Spegel](https://github.com/spegel-org/spegel) | 노드의 containerd 캐시를 클러스터 안 mirror로 공유합니다. 상태를 저장하지 않아 구성이 단순합니다 | README에 "API가 바뀔 수 있고 지원은 best-effort, 홈랩과 개인 사용자 중심"이라고 적혀 있습니다. AL2023에서는 containerd 설정을 바꿔야 합니다 | 260s / 254s: peer에서 받았지만 디스크가 병목이라 그대로 (12) |
-| **미리 받아 두기** | DaemonSet으로 pre-pull, 또는 [kube-fledged](https://github.com/senthilrch/kube-fledged) | 학습 Job이 오기 전에 노드 캐시를 채웁니다. Job은 바로 시작됩니다(**[I1c](test-scenarios.md#i1c): 1초**) | 이미지 버전이 바뀔 때마다 다시 받아야 합니다 | 노드가 들어오고 270초 뒤부터 학습 Pod **0~1s** (11) |
-| | 이미지가 들어 있는 **EBS 스냅샷을 노드 data volume으로** 사용 ([Bottlerocket data volume](https://aws.amazon.com/blogs/containers/reduce-container-startup-time-on-amazon-eks-with-bottlerocket-data-volume/)) | 노드가 뜨는 순간 이미지가 있습니다. [EKS best practices](https://docs.aws.amazon.com/eks/latest/best-practices/aiml-performance.html)에서 권장합니다 | 스냅샷 갱신 파이프라인이 필요합니다. snapshot에서 만든 volume은 처음 읽을 때 느립니다 | 컨테이너 **5s**, 첫 `import torch` 75s → FSR을 켜면 0s, 6.2s (14b, 14c) |
+| **미리 받아 두기** | DaemonSet으로 pre-pull, 또는 [kube-fledged](https://github.com/senthilrch/kube-fledged) | 학습 Job이 오기 전에 노드 캐시를 채웁니다. Job은 바로 시작됩니다(**[I1c](test-scenarios.md#i1c): 1초**) | 이미지 버전이 바뀔 때마다 다시 받아야 합니다 | 노드가 들어온 뒤 DaemonSet이 이미지를 받는 데 270s. 그 뒤에 온 학습 Pod는 **0~1s**에 시작 (11) |
+| | 이미지가 들어 있는 **EBS 스냅샷을 노드 data volume으로** 사용 ([Bottlerocket data volume](https://aws.amazon.com/blogs/containers/reduce-container-startup-time-on-amazon-eks-with-bottlerocket-data-volume/)) | 노드가 뜨는 순간 이미지가 있습니다. [EKS best practices](https://docs.aws.amazon.com/eks/latest/best-practices/aiml-performance.html)에서 권장합니다 | 스냅샷 갱신 파이프라인이 필요합니다. snapshot에서 만든 volume은 처음 읽을 때 느립니다 | 학습 Pod 시작 **5s**. 하지만 디스크를 처음 읽을 때 느려서 `import torch` 75s(이미지를 직접 받은 노드 2.1s).<br>FSR(Fast Snapshot Restore)을 켜면 시작 **0s**, `import torch` **6.2s** (14b, 14c) |
 | **빨리 받기** | [SOCI(Seekable OCI) parallel pull mode](https://aws.amazon.com/blogs/containers/introducing-seekable-oci-parallel-pull-mode-for-amazon-eks/) | layer 하나를 HTTP range 요청 여러 개로 나눠 받고, 압축 해제도 병렬로 합니다. 블로그 예에서 10.7GB 이미지가 1분 53초 → 45초. 최신 EKS AL2023, Bottlerocket AMI(Amazon Machine Image)에 들어 있습니다 | 디스크가 병목이 되지 않게 EBS 1000 MiB/s, 16K IOPS 이상이나 instance store NVMe를 권장합니다 | gp3 기본값 277s(효과 없음), **gp3 1000 MiB/s와 함께 62s** (5, 6) |
 | | kubelet [`serializeImagePulls: false`](https://kubernetes.io/docs/concepts/containers/images/), `maxParallelImagePulls` | 한 노드에서 여러 이미지(sidecar 포함)를 동시에 받습니다 | 이미지 하나를 빨리 받게 해 주지는 않습니다 | 한 Pod 안의 컨테이너는 설정과 관계없이 차례로 받음. Pod 2개는 병렬이어도 끝나는 시간이 같음 (8, 9) |
 | | containerd 저장소를 **instance store NVMe**로 ([nodeadm](https://awslabs.github.io/amazon-eks-ami/nodeadm/) local storage RAID0) | p4d, p5 같은 GPU 인스턴스의 NVMe를 쓰면 압축 해제와 쓰기가 빨라집니다 | 노드가 내려가면 캐시가 사라집니다 | m6id.xlarge 195s. gp3 1000 MiB/s(148s)보다 느림 (4) |
