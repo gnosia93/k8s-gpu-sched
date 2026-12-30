@@ -142,6 +142,23 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 | 5 | 노드가 수백 대면 P2P(Peer-to-Peer) 배포(Dragonfly, Spegel) | 노드끼리 layer를 나눠 받아 registry 트래픽이 줄어듭니다 | peer에서 받았지만 노드 하나의 시간은 줄지 않음(Spegel 254s, Dragonfly 428s) |
 | - | Kueue `waitForPodsReady.timeout`을 가장 느린 pull 시간보다 길게 | 이미지를 받는 중인 gang이 timeout으로 evict되지 않습니다 | |
 
+> [!NOTE]
+> **EBS snapshot 방식에서 시작은 5초인데 `import torch`는 왜 75초인가**
+>
+> Bottlerocket 노드에는 EBS volume이 두 개 있습니다.
+>
+> | volume | 들어 있는 것 | [I2-14b](docs/test-scenarios.md#i2-14b)에서 |
+> |---|---|---|
+> | root volume(`/dev/xvda`) | Bottlerocket OS(운영체제)만. 읽기 전용 | AMI 그대로 |
+> | data volume(`/dev/xvdb`) | **컨테이너 이미지 전부**(containerd 저장소)와 Pod 데이터 | 이미지를 받아 둔 EBS snapshot으로 만듦 |
+>
+> 컨테이너 시작에 필요한 정보와 PyTorch 파일은 **둘 다 같은 data volume**에 있습니다. 차이는 **얼마나 읽느냐**입니다.
+> - **컨테이너 시작(5s)**: containerd는 "이미지가 이미 있다"는 목록 정보를 읽고, 이미 풀려 있는 이미지 디렉터리를 컨테이너에 연결(mount)하기만 합니다. 읽는 양이 적어서 snapshot에서 가져올 블록도 적습니다.
+> - **`import torch`(75s)**: PyTorch·CUDA 라이브러리 파일 수 GB를 실제로 읽습니다. snapshot에서 만든 volume은 블록을 **처음 읽을 때** S3에서 가져오므로([EBS 문서](https://docs.aws.amazon.com/ebs/latest/userguide/initalize-volume.html)) 이때 느립니다.
+> - 둘 다 노드가 정해진 뒤의 일이라 스케줄링과는 관계가 없습니다.
+>
+> **한 번 읽은 블록은 그 volume에 남으므로, 같은 노드의 다음 Pod부터는 빠를 것입니다**(EBS 문서 기준. 이 저장소에서는 같은 노드의 두 번째 실행을 재지 않았고, 비교값 2.1s는 이미지를 직접 받은 다른 노드([I2-11](docs/test-scenarios.md#i2-11))에서 잰 값입니다). 하지만 **새 노드는 매번 처음부터**입니다. 노드마다 snapshot에서 새 volume을 만들기 때문입니다. 노드가 수시로 늘고 주는 GPU 클러스터에서는 대부분의 학습 Pod가 이 "처음"에 해당합니다. 그래서 Fast Snapshot Restore를 켭니다. 켜면 volume이 처음부터 다 준비된 상태로 만들어져서, 새 노드에서도 `import torch`가 6.2s였습니다([I2-14c](docs/test-scenarios.md#i2-14c)).
+
 **측정 결과 ([I1](docs/test-scenarios.md#i1)):** 이미지가 없는 새 노드(m5.xlarge, gp3 기본값) N대에 Pod를 하나씩 놓고, 모든 노드가 10.2GB 학습 이미지를 **동시에** 받게 했습니다. 이미지를 어디서 받느냐(경로)만 바꿔 두 번 쟀습니다.
 
 - **무엇을 쟀나**: Pod를 만든 순간부터 그 Pod의 컨테이너가 실제로 시작된 순간까지입니다. 그 사이에 노드가 10.2GB 이미지를 받습니다.
