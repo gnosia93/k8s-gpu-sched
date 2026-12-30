@@ -2,7 +2,7 @@
 
 대규모 GPU(Graphics Processing Unit) 클러스터에서 **어떤 스케줄러(또는 조합)를 써야 하는가**를 Amazon EKS(Amazon Elastic Kubernetes Service)에서 직접 테스트해 정리한 저장소입니다. 비교 대상은 [Kueue](https://kueue.sigs.k8s.io/docs/overview/), [Volcano](https://volcano.sh/en/docs/), [KAI Scheduler](https://github.com/kai-scheduler/KAI-Scheduler), Kueue + Volcano 조합입니다.
 
-**바로 가기:** [아키텍처 다이어그램](docs/architecture.md) · [기본 정책 비교와 custom scheduling 구현 방법](docs/custom-scheduling.md) · [테스트 결과 상세](docs/test-results.md) · [이미지 다운로드 측정](docs/image-pull.md) · [블로그: 이미지 pull 가속 17가지 직접 측정](blog/eks-large-image-fast-start.md)
+**바로 가기:** [아키텍처 다이어그램](docs/architecture.md) · 스케줄러별 아키텍처 상세: [Kueue](docs/kueue-architecture.md) · [Volcano](docs/volcano-architecture.md) · [KAI Scheduler](docs/kai-architecture.md) · [기본 정책 비교와 custom scheduling 구현 방법](docs/custom-scheduling.md) · [테스트 결과 상세](docs/test-results.md) · [이미지 다운로드 측정](docs/image-pull.md) · [블로그: 이미지 pull 가속 17가지 직접 측정](blog/eks-large-image-fast-start.md)
 
 > [!NOTE]
 > 표시: ✅ 테스트로 확인 · ⚠️ 동작하지만 한계 있음 · ❌ 안 됨 · 🧪 테스트 예정 또는 alpha · ➖ 기능은 있으나 미검증.
@@ -171,6 +171,9 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 |---|---|
 | [docs/concepts.md](docs/concepts.md) | gang scheduling, Kueue/TAS 개념, Kueue의 한계, Kueue vs KAI 기능 점검표, 대안 스케줄러 |
 | [docs/test-results.md](docs/test-results.md) | 테스트 환경과 Phase별 결과표 (Phase 0~4) |
+| [docs/kueue-architecture.md](docs/kueue-architecture.md) | Kueue 아키텍처: 구성 요소, CRD, Job 처리 흐름, 스케줄링 사이클(쿼터·선점·Fair Sharing·TAS), 이 저장소 설정과 테스트 결과 |
+| [docs/volcano-architecture.md](docs/volcano-architecture.md) | Volcano 아키텍처: 구성 요소, PodGroup·Queue, session·action·plugin, Pod 단위 evict가 생기는 이유 |
+| [docs/kai-architecture.md](docs/kai-architecture.md) | KAI Scheduler 아키텍처: operator·scheduler·binder·pod-grouper, action·plugin, Queue quota·fair share 계산 |
 | [docs/policy-support.md](docs/policy-support.md) | 고객 정책별 지원 여부(기본 기능 / alpha / 확장 필요)와 근거 테스트 |
 | [docs/preemption-and-extension.md](docs/preemption-and-extension.md) | 기본 기능으로 안 되는 선점 정책, Kueue 확장 API로 만드는 방법 |
 | [docs/cases-and-references.md](docs/cases-and-references.md) | LG U+ 사례, 솔루션별 도입 회사와 규모 |

@@ -8,7 +8,7 @@
 | # | 정책 | [Kueue](https://kueue.sigs.k8s.io/docs/overview/) v0.21.2 | [Volcano](https://volcano.sh/en/docs/) v1.16.1 | [KAI Scheduler](https://github.com/kai-scheduler/KAI-Scheduler) v0.22.0 |
 |---|---|---|---|---|
 | 1 | 최소 실행 시간 보장 ("시작 후 30분은 선점 금지") | ✅ alpha `PreemptionConfig` `timeConstraints.execution.minSeconds` ([S10a](test-scenarios.md#s10a)) | 확인 못 함 | ✅ Queue [`preemptMinRuntime`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/queues), `reclaimMinRuntime` |
-| 2 | 선점 유예 (checkpoint 저장 시간 주기) | ⚠️ `terminationGracePeriodSeconds`로 SIGTERM 후 대기만 | ⚠️ 같음 | ✅ [PodGroup](https://volcano.sh/en/docs/podgroup/) `preemptionDelay` |
+| 2 | 선점 유예 (checkpoint 저장 시간 주기) | ⚠️ `terminationGracePeriodSeconds`로 SIGTERM 후 대기만 | ⚠️ 같음 | ⚠️ 같음. `kai.scheduler/preemption-delay`는 선점하는 쪽(Pending Job)이 evict를 일으키기 전에 기다리는 시간이라 checkpoint 유예가 아님([kai-architecture.md](kai-architecture.md#8-확장-지점)) |
 | 3 | 선점 빈도 제한 ("10분에 5회까지") | ✅ alpha `PreemptionLimit` (`limit`, `windowSeconds`) ([S10b](test-scenarios.md#s10b)) | ❌ | 확인 못 함 |
 | 4 | 선점 대상 선택 규칙 커스터마이즈 | ✅ alpha `PreemptionConfig` (scope, priority, PriorityClass, label selector, 숫자 label, 실행 시간, 생성 후 경과 시간) | ❌ 플러그인 개발 필요 | ❌ |
 | 5 | 데드라인/SLA 기반 선점 | ⚠️ alpha `timeConstraints.sinceCreation`(오래된 Workload 보호)으로 일부. 데드라인 자체는 controller가 label을 바꿔서([S9](test-scenarios.md#s9)) | ❌ | ❌ |
@@ -30,7 +30,7 @@ Kueue에는 kube-scheduler 같은 plugin 인터페이스가 없어서 **선점 �
 
 | 확장 지점 | 동작 | 만들 수 있는 정책 |
 |---|---|---|
-| Job의 `kueue.x-k8s.io/priority-class` label 변경 | Workload 우선순위가 갱신됨(`JobsWatchWorkloadPriorityClasses` 기본 켜짐) | 데드라인이 다가오면 우선순위 올리기(5), 사용량 많은 팀 내리기(6) — [S9](test-scenarios.md#s9)에서 확인 |
+| Job의 `kueue.x-k8s.io/priority-class` label 변경 | label은 바꿀 수 있고(mutable), 바꾸면 Kueue가 Workload 우선순위를 갱신함. Admitted Job에서도 반영됨 | 데드라인이 다가오면 우선순위 올리기(5), 사용량 많은 팀 내리기(6) — [S9](test-scenarios.md#s9)에서 확인 |
 | Workload 숫자 label + `PreemptionConfig` (alpha) | controller가 붙인 숫자 label을 비교해서 선점 후보 결정 | checkpoint 기반 대상 선택(4), 작은 Workload만 선점(단편화 방지) |
 | `PreemptionConfig` `timeConstraints` (alpha) | 실행 시간, 생성 후 경과 시간으로 후보 제한 | 최소 실행 시간 보장(1) — [S10a](test-scenarios.md#s10a) ✅ |
 | `PreemptionLimit` (alpha) | 시간 창당 선점 횟수 제한 | 선점 빈도 제한(3) — [S10b](test-scenarios.md#s10b) ✅ |

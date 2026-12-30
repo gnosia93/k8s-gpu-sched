@@ -18,7 +18,7 @@ flowchart LR
     A1[인증·인가] --> A2["mutating admission<br/>(webhook: 기본값 주입)"] --> A3[스키마 검증] --> A4["validating admission<br/>(webhook, ValidatingAdmissionPolicy)"] --> A5[(etcd)]
   end
   A2 -. 동기 호출 .-> MW["mutating webhook<br/>Kueue: Job에 suspend=true<br/>KAI: Pod 변환"]
-  A4 -. 동기 호출 .-> VW["validating webhook / VAP<br/>Kueue, Volcano, KAI 객체 검증<br/>S7b: Kueue 밖 GPU Pod 거부"]
+  A4 -. 동기 호출 .-> VW["validating webhook /<br/>ValidatingAdmissionPolicy<br/>Kueue, Volcano, KAI 객체 검증<br/>S7b: Kueue 밖 GPU Pod 거부"]
   A5 ==>|watch 이벤트| C["controller·스케줄러<br/>(API 서버 밖 프로세스)"]
   C ==>|"status 갱신, Pod 생성,<br/>pods/binding, eviction"| API
   API ==>|watch| K[kubelet] --> N[컨테이너 실행]
@@ -47,6 +47,8 @@ flowchart TB
 - 확장: Scheduling Framework의 extension point(위 단계 이름)에 Go plugin을 넣어 스케줄러를 다시 빌드합니다. 1.35에는 alpha로 Workload API와 `GangScheduling` plugin(PreEnqueue, Reserve, Permit)이 있습니다.
 
 ## 2. Kueue (+ kube-scheduler)
+
+자세한 설명: [kueue-architecture.md](kueue-architecture.md)
 
 ```mermaid
 flowchart TB
@@ -80,6 +82,8 @@ flowchart TB
 
 ## 3. Volcano
 
+자세한 설명: [volcano-architecture.md](volcano-architecture.md)
+
 ```mermaid
 flowchart TB
   User -->|"Job(schedulerName: volcano) + PodGroup<br/>또는 Volcano Job(batch.volcano.sh)"| API
@@ -94,7 +98,7 @@ flowchart TB
   subgraph VS["volcano-scheduler (주기적으로 session 실행)"]
     direction TB
     SNAP["cache snapshot<br/>Job(PodGroup)·Queue·Node"] --> ACT["actions(설정 순서)<br/>enqueue → allocate → preempt → reclaim → backfill"]
-    ACT <--> PL["plugins (tier 순서)<br/>priority · gang · conformance<br/>drf · predicates · proportion · nodeorder · binpack<br/>(JobOrderFn, PreemptableFn, NodeOrderFn … hook)"]
+    ACT <--> PL["plugins (tier 순서)<br/>priority · gang · conformance<br/>drf · predicates · capacity · nodeorder · binpack<br/>(JobOrderFn, PreemptableFn, NodeOrderFn … hook)"]
   end
   API -->|watch| VJC & PGC & QC
   VJC & PGC -->|Pod / PodGroup 생성| API
@@ -107,6 +111,8 @@ flowchart TB
 - 선점 시 evict가 Pod 단위라 gang이 반쯤 남을 수 있습니다([V2](test-scenarios.md#v2), [V9](test-scenarios.md#v9)).
 
 ## 4. KAI Scheduler
+
+자세한 설명: [kai-architecture.md](kai-architecture.md)
 
 ```mermaid
 flowchart TB
@@ -170,6 +176,6 @@ flowchart TB
 |---|---|---|---|---|---|
 | 판단 단위([Job 단위와 Pod 단위](concepts.md#gang-scheduling의-job-단위와-pod-단위)) | Pod | Job(Workload). 배치는 Pod 단위 | Job(PodGroup) | Job(PodGroup) | 쿼터: Job, 배치: Job(PodGroup) |
 | 누가 bind | kube-scheduler | kube-scheduler | volcano-scheduler | **binder**(스케줄러는 BindRequest만 작성) | volcano-scheduler |
-| admission webhook 역할 | (없음) | Job에 `suspend` 주입, Kueue 객체 검증 | Volcano Job 기본값·검증, PodGroup·Queue 검증 | Pod 변환·검증, PodGroup·Queue·Topology 검증 | 둘 다 + VAP로 우회 Pod 차단 |
+| admission webhook 역할 | (없음) | Job에 `suspend` 주입, Kueue 객체 검증 | Volcano Job 기본값·검증, PodGroup·Queue 검증 | Pod 변환·검증, PodGroup·Queue·Topology 검증 | 둘 다 + ValidatingAdmissionPolicy로 우회 Pod 차단 |
 | 쿼터·대기열 | ❌ | ClusterQueue·Cohort | Queue | Queue(계층) | Kueue |
 | 정책 확장 지점 | Scheduling Framework plugin(재빌드) | API 수준: label, AdmissionCheck, PreemptionConfig | 스케줄러 plugin(재빌드) | 스케줄러 plugin(fork) | 정렬·선점: Kueue API / 배치: Volcano plugin |

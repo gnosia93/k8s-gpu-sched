@@ -65,7 +65,7 @@ Queue 구성: team-a `deserved` 32 / team-b 16 / team-c 16, `capability` 64, `re
 |---|---|---|---|
 | [V0](test-scenarios.md#v0) | Phase 0 deadlock 조건 ([S5a](test-scenarios.md#s5a)) | 3번 모두 한 Job은 Pod 10개 전부 Running, 다른 Job은 0개(`NotEnoughResources`). **GPU를 붙잡고 노는 Pod 없음** | ✅ [로그](../results/phase2-volcano/v0-gang-deadlock.md) |
 | [V2](test-scenarios.md#v2) | 같은 큐 우선순위 선점 ([S2](test-scenarios.md#s2)) | `backoffLimit: 0`: low Job 2개(32장)가 깨지고 둘 다 Failed, 16장이 놂. **`backoffLimit: 6`: low 1개(16장)만 선점되고 Pod가 다시 만들어져 대기, team-a 32/32 사용** | ⚠️ [1차](../results/phase2-volcano/v2-priority-preemption.md) / ✅ [재실행](../results/phase2-volcano-backoff6/v2-priority-preemption.md) |
-| [V3](test-scenarios.md#v3) | 빌려 쓰기와 회수 ([S3](test-scenarios.md#s3)) | `backoffLimit: 6`: B 제출 후 A가 64 → 48로 **필요한 16장만** 회수. evict를 Pod 단위로 해서 A의 Job 2개에서 Pod 1개씩 빠진 뒤 하나는 다시 모여 실행 | ✅ [로그](../results/phase2-volcano-backoff6/v3-borrow-reclaim.md) |
+| [V3](test-scenarios.md#v3) | 빌려 쓰기와 회수 ([S3](test-scenarios.md#s3)) | `backoffLimit: 6`: B 제출 후 A가 64 → 48로 **필요한 16장만** 회수. evict를 Pod 단위로 해서 A의 Job 2개(a-3, a-4)에서 Pod 1개씩 빠졌고, 180초 뒤에도 두 Job 모두 Pod 1개 Running + 1개 Pending(PodGroup `Unknown`)으로 **gang이 반쯤 남은 채** GPU 16장을 쥐고 있었음 | ✅ [로그](../results/phase2-volcano-backoff6/v3-borrow-reclaim.md) |
 | [V4](test-scenarios.md#v4) | 공정 분배 ([S4](test-scenarios.md#s4)) | 최종 A 32 / B 32. C의 빈 16장이 **전부 나중에 온 B로** 감(Kueue는 8/8). 전환 중에 GPU가 놂(30초 후 24장, 120초 후 16장) | ⚠️ [로그](../results/phase2-volcano-backoff6/v4-fair-sharing.md) |
 | [V5](test-scenarios.md#v5) | 노드 부족: cordon 후 64장 Job ([S5b](test-scenarios.md#s5b)/S5c) | 8개를 다 놓을 수 없으니 **하나도 bind하지 않음**(Pending 8). uncordon 30초 후 8개 한꺼번에 Running | ✅ [로그](../results/phase2-volcano/v5-gang-node-shortage.md) |
 

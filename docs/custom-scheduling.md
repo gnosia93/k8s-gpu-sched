@@ -38,10 +38,10 @@ API 이름과 시그니처는 각 프로젝트의 해당 release tag 소스에�
 |---|---|---|---|---|
 | 같은 큐 안 선점 | ✅ `withinClusterQueue`: `Never`/`LowerPriority`/`LowerOrNewerEqualPriority` | ⚠️ `preempt` action. **기본 설정에는 꺼져 있음.** evict가 Pod 단위([V2](test-scenarios.md#v2), [V9](test-scenarios.md#v9)) | ✅ `preempt` action, gang 단위([K2](test-scenarios.md#k2)) | ✅ `DefaultPreemption`(Pod 단위) |
 | 다른 큐에서 빌려 쓴 것 회수 | ✅ `reclaimWithinCohort`: `Never`/`LowerPriority`/`Any` | ⚠️ `reclaim` action(기본 꺼짐) | ✅ `reclaim` action | ❌ |
-| 빌리면서 선점 | ✅ `borrowWithinCohort`(`maxPriorityThreshold`) | ❌ | ❌ | ❌ |
+| 빌리면서 선점 | ⚠️ `borrowWithinCohort`(`maxPriorityThreshold`). [공식 문서](https://kueue.sigs.k8s.io/docs/concepts/cluster_queue/)상 classical preemption 전용이라 Fair Sharing을 켜면 쓰지 않음. 이 저장소는 Fair Sharing과 함께 설정해서 동작을 따로 확인하지 못함 | ❌ | ❌ | ❌ |
 | 최소 실행 시간 보호 | 🧪 PreemptionConfig `timeConstraints`([S10a](test-scenarios.md#s10a)) | ⚠️ `cdp` plugin(cooldown protection) | ✅ Queue `preemptMinRuntime`/`reclaimMinRuntime`, `minruntime` plugin | ❌ |
 | 선점 횟수 제한 | 🧪 PreemptionLimit([S10b](test-scenarios.md#s10b)) | ❌ | ❌ | ❌ |
-| 선점 대상 규칙 직접 정의 | 🧪 [PreemptionConfig](https://kueue.sigs.k8s.io/docs/concepts/preemption/configurable_preemption/)(label, priority, 범위로 후보 지정) | ⚠️ `pdb`, `conformance`(시스템 Pod 보호) | ⚠️ annotation `kai.scheduler/preemption-delay` | ⚠️ PodDisruptionBudget 존중 |
+| 선점 대상 규칙 직접 정의 | 🧪 [PreemptionConfig](https://kueue.sigs.k8s.io/docs/concepts/preemption/configurable_preemption/)(label, priority, 범위로 후보 지정) | ⚠️ `pdb`, `conformance`(시스템 Pod 보호) | ❌ 없음. annotation `kai.scheduler/preemption-delay`는 대상 선택이 아니라 Pending Job이 evict를 일으키기 전에 기다리는 시간입니다([kai-architecture.md](kai-architecture.md#8-확장-지점)) | ⚠️ PodDisruptionBudget 존중 |
 
 ### 1-4. gang, 배치, GPU
 
@@ -203,7 +203,7 @@ tiers:
 - plugins:
   - name: drf
   - name: predicates
-  - name: proportion
+  - name: capacity      # 이 저장소 설정(manifests/volcano/values.yaml). proportion과 함께 켜지 않음
   - name: nodeorder
   - name: binpack
 ```

@@ -119,7 +119,7 @@ README와 이 문서의 표에서 "Job 단위", "Pod 단위"라는 말은 **서�
 | 공정 분배 | 남는 GPU를 비율대로 나눔 | ✅ Fair Sharing `weight` | [S4](test-scenarios.md#s4) (8/8) | ✅ `overQuotaWeight` | [K4](test-scenarios.md#k4) (8/8, 유휴 없음) |
 | | 과거 사용량 반영 | ➖ Admission Fair Sharing | - | ➖ time-based fairshare | - |
 | 우선순위 | 팀 내 우선순위 선점 | ✅ WorkloadPriorityClass + `withinClusterQueue` | [S2](test-scenarios.md#s2) | ✅ PriorityClass | [K2](test-scenarios.md#k2) (gang 전체 evict) |
-| | 다른 팀의 낮은 우선순위 선점 | ⚠️ 빌려 쓰는 중일 때만 (`borrowWithinCohort`, `maxPriorityThreshold`) | 설정만 | ⚠️ reclaim과 queue 우선순위로 일부 | - |
+| | 다른 팀의 낮은 우선순위 선점 | ⚠️ 빌려 쓰는 중일 때만 (`borrowWithinCohort`, `maxPriorityThreshold`. classical preemption 전용이라 Fair Sharing과 함께 쓰지 않음) | 설정만 | ⚠️ reclaim과 queue 우선순위로 일부 | - |
 | | 실행 중 우선순위 변경 | ✅ Job label 변경 | [S9](test-scenarios.md#s9) | ❌ 확인된 방법 없음 | - |
 | | 선점 금지 대상 | ⚠️ 우선순위로만 구분 | - | ✅ PriorityClass 100 이상은 선점 불가 | 문서 |
 | 선점 제어 | 최소 실행 시간 보장 | ✅ alpha [PreemptionConfig](https://github.com/kubernetes-sigs/kueue/tree/main/keps/13396-configurable-preemptions) `timeConstraints.execution` | [S10a](test-scenarios.md#s10a) | ✅ [`preemptMinRuntime`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/queues), `reclaimMinRuntime` | ➖ |
@@ -131,7 +131,7 @@ README와 이 문서의 표에서 "Job 단위", "Pod 단위"라는 말은 **서�
 | | 노드 장애 후 재배치 | ✅ TAS `NodeFailures`로 전체 evict 후 재admission | [S8](test-scenarios.md#s8) | ➖ | - |
 | 활용률 | 작은 Job으로 빈자리 채우기 | ⚠️ `BestEffortFIFO`로 뒤 Job admission. 큰 Job 자리 예약은 없어서 큰 Job이 계속 밀릴 수 있음 | [S1](test-scenarios.md#s1) | ⚠️ backfill. 큰 Job 보호 방식은 미검증 | - |
 | | 단편화 해소 (Pod 재배치) | ❌ | - | ➖ consolidation | - |
-| | GPU 나눠 쓰기 | ⚠️ [MIG(Multi-Instance GPU)](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/) 프로파일을 resource로 쿼터만 관리. 분할은 [GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/index.html)가 함 | [G3](test-scenarios.md#g3) ([G4](test-scenarios.md#g4) MIG는 용량 부족으로 미검증) | ✅ [`gpu-fraction`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/gpu-sharing) | [G3](test-scenarios.md#g3) ([L4](test-scenarios.md#l4) 1장에 0.5 × 2) |
+| | GPU 나눠 쓰기 | ⚠️ [MIG(Multi-Instance GPU)](https://docs.nvidia.com/datacenter/tesla/mig-user-guide/) 프로파일을 resource로 쿼터만 관리. 분할은 [GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/latest/index.html)가 함 | [G3](test-scenarios.md#g3) ([G4](test-scenarios.md#g4) MIG는 용량 부족으로 미검증) | ✅ [`gpu-fraction`](https://github.com/kai-scheduler/KAI-Scheduler/tree/main/docs/gpu-sharing) | [G3](test-scenarios.md#g3) ([G3b](test-scenarios.md#g3b): NVIDIA L4 1장에 0.5 × 2) |
 | | 여러 GPU 종류 (H100/A100) | ➖ ResourceFlavor + `flavorFungibility` | Phase 4 | ➖ nodeSelector, Queue별 resource | - |
 | 확장 | 오토스케일 연동 | ➖ ProvisioningRequest (Cluster Autoscaler) | - | ➖ Pending Pod로 Karpenter/CA 동작 | - |
 | | 멀티 클러스터 | ➖ [MultiKueue](https://kueue.sigs.k8s.io/docs/concepts/multikueue/) | - | ❌ | - |
