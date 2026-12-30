@@ -1,0 +1,46 @@
+# kind에서 operator를 시험하는 최소 Kueue 구성(GPU 대신 CPU 쿼터). 우선순위 이름과 값은 manifests/kueue/01-priorities.yaml과 같다
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: WorkloadPriorityClass
+metadata: {name: high}
+value: 1000
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: WorkloadPriorityClass
+metadata: {name: normal}
+value: 500
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: WorkloadPriorityClass
+metadata: {name: low}
+value: 100
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata: {name: default}
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata: {name: cq-team-a}
+spec:
+  namespaceSelector: {}
+  preemption: {withinClusterQueue: LowerPriority}
+  resourceGroups:
+    - coveredResources: [cpu]
+      flavors:
+        - name: default
+          resources: [{name: cpu, nominalQuota: "2"}]   # Job(1 CPU) 2개만 동시에 들어감
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-a
+  labels: {deadline-priority.example.com/enabled: "true"}
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata: {name: lq-team-a, namespace: team-a}
+spec: {clusterQueue: cq-team-a}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: team-x}            # opt-in label 없음: 마감 annotation이 거부되어야 함

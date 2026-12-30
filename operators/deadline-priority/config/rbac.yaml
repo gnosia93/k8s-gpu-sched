@@ -1,0 +1,49 @@
+# deadline-priority operator 권한
+apiVersion: v1
+kind: Namespace
+metadata: {name: deadline-priority-system}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: deadline-priority, namespace: deadline-priority-system}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: deadline-priority}
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, patch]          # 우선순위 label을 바꾸는 patch만. 만들거나 지우지 않음
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, watch]                 # --require-namespace-label
+  - apiGroups: [kueue.x-k8s.io]
+    resources: [workloadpriorityclasses]
+    verbs: [get, list, watch]                 # 우선순위 이름 → value 비교
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]                    # Job에 남기는 event(PriorityRaised 등)
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: deadline-priority}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: deadline-priority}
+subjects: [{kind: ServiceAccount, name: deadline-priority, namespace: deadline-priority-system}]
+---
+# leader election(--leader-elect)용
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: deadline-priority-leader-election, namespace: deadline-priority-system}
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch]                    # leader election이 core/v1 event를 남김
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: deadline-priority-leader-election, namespace: deadline-priority-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: deadline-priority-leader-election}
+subjects: [{kind: ServiceAccount, name: deadline-priority, namespace: deadline-priority-system}]

@@ -117,8 +117,8 @@ operator의 reconcile 로직은 다음과 같습니다([scripts/deadline-priorit
 4. Kueue가 바뀐 우선순위로 대기 순서를 다시 정하고, 필요하면 낮은 우선순위 Job을 선점합니다.
 
 [S11](docs/test-scenarios.md#s11)에서는 마감 5분 전인 Job만 `normal`(500)에서 `high`(1000)로 올라갔고, 바로 같은 팀의 normal Job을 선점해 실행됐습니다. 마감이 5일 남은 Job은 그대로였습니다. 실제 운영에서는 다음을 함께 고려해야 합니다.
-- controller-runtime(Go) 같은 프레임워크로 Job을 watch하는 operator로 만듭니다.
-- 누가 마감을 적을 수 있는지 제한합니다. 모든 Job이 마감을 적으면 우선순위가 의미가 없어집니다. ValidatingAdmissionPolicy나 팀별 한도로 막습니다.
+- [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime)(Go) 같은 프레임워크로 Job을 watch하는 operator로 만듭니다. **샘플: [operators/deadline-priority/](operators/deadline-priority/)**(소스코드, 단위 테스트, kind에서 Kueue와 함께 돌린 e2e 시험 10개 통과)
+- 누가 마감을 적을 수 있는지 제한합니다. 모든 Job이 마감을 적으면 우선순위가 의미가 없어집니다. [ValidatingAdmissionPolicy](https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/)나 팀별 한도로 막습니다. 샘플에는 둘 다 들어 있습니다(namespace opt-in, 형식 검사, namespace마다 `high`로 올릴 수 있는 Job 수 제한).
 - 우선순위가 올라가 다른 Job이 연달아 선점되지 않도록 [PreemptionLimit](https://github.com/kubernetes-sigs/kueue/tree/main/keps/16925-preemption-limits)([S10b](docs/test-scenarios.md#s10b))이나 최소 실행 시간 보장([S10a](docs/test-scenarios.md#s10a))과 함께 씁니다.
 
 **operator로 안 되는 스케줄러에서의 선택지**
@@ -144,8 +144,10 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 
 **측정 결과 ([I1](docs/test-scenarios.md#i1)):** 이미지가 없는 새 노드(m5.xlarge, gp3 기본값) N대에 Pod를 하나씩 놓고, 모든 노드가 10.2GB 학습 이미지를 **동시에** 받게 했습니다. 이미지를 어디서 받느냐(경로)만 바꿔 두 번 쟀습니다.
 
-- **Pod 하나(중간값)**: Pod마다 "Pod 생성 → 컨테이너 시작"을 재서 가운데 값(p50, 50번째 백분위수)을 적었습니다. 보통 노드 하나가 걸린 시간입니다.
-- **gang 전체**: 첫 Pod 생성부터 **마지막** Pod의 컨테이너가 시작될 때까지입니다. 분산 학습은 Pod가 모두 떠야 시작하므로, 실제로 기다리는 시간은 이 값입니다.
+- Pod는 스케줄러를 거치지 않고 `nodeName`으로 노드에 바로 놓았습니다. 그래서 시간은 거의 다 **이미지 pull**입니다. 끝 시각은 컨테이너가 Running이 된 시각(`containerStatuses[].state.running.startedAt`)입니다. readiness probe가 없어 Pod Ready도 거의 같은 시각입니다.
+- 두 값 모두 **Pod를 만든 시각부터 잰 경과 시간**입니다. 더하는 값이 아닙니다. Pod N개는 한 번의 `kubectl apply`로 거의 동시에 만들었습니다.
+- **Pod 하나(중간값)**: Pod마다 "Pod 생성 → 컨테이너 Running"을 재서 가운데 값(p50, 50번째 백분위수)을 적었습니다. 보통 노드 하나가 걸린 시간입니다.
+- **gang 전체**: 첫 Pod 생성부터 **가장 늦은** Pod의 컨테이너가 Running이 될 때까지입니다. 분산 학습은 Pod가 모두 떠야 시작하므로 실제로 기다리는 시간은 이 값입니다. 예를 들어 8대, VPC endpoint의 276s와 279s는 "보통 노드는 276초, 가장 느린 노드는 279초에 끝났다"는 뜻입니다. 3초가 따로 더 걸린 단계가 있는 것이 아닙니다.
 
 | 노드 수 | public ECR + NAT gateway<br>Pod 하나(중간값) | public ECR + NAT gateway<br>**gang 전체** | private ECR + VPC endpoint<br>Pod 하나(중간값) | private ECR + VPC endpoint<br>**gang 전체** |
 |---|---|---|---|---|

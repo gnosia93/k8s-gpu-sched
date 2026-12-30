@@ -1,0 +1,48 @@
+# 누가 마감을 적을 수 있는지 제한한다.
+# 1) namespace label deadline-priority.example.com/enabled=true인 곳에서만 example.com/deadline을 쓸 수 있다
+# 2) 값은 RFC 3339(UTC, 예: 2027-01-02T15:00:00Z) 형식이어야 한다
+# 3) operator가 쓰는 기록 annotation(deadline-priority.example.com/*)은 사용자가 직접 넣을 수 없다(팀 한도를 속이지 못하게)
+#    → operator ServiceAccount만 예외
+# 마감을 "얼마나 먼 미래까지" 적을 수 있는지는 CEL에 현재 시각이 없어서 여기서는 검사하지 않는다.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: deadline-annotation}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs]
+  variables:
+    - name: ann
+      expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+    - name: isOperator
+      expression: "request.userInfo.username == 'system:serviceaccount:deadline-priority-system:deadline-priority'"
+  validations:
+    - expression: >-
+        !('example.com/deadline' in variables.ann) ||
+        (has(namespaceObject.metadata.labels) &&
+         'deadline-priority.example.com/enabled' in namespaceObject.metadata.labels &&
+         namespaceObject.metadata.labels['deadline-priority.example.com/enabled'] == 'true')
+      message: "이 namespace에서는 example.com/deadline을 쓸 수 없습니다(namespace label deadline-priority.example.com/enabled=true 필요)"
+    - expression: >-
+        !('example.com/deadline' in variables.ann) ||
+        variables.ann['example.com/deadline'].matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$')
+      message: "example.com/deadline은 2027-01-02T15:00:00Z 형식(UTC)이어야 합니다"
+    - expression: >-
+        variables.isOperator ||
+        (oldObject == null
+          ? !variables.ann.exists(k, k.startsWith('deadline-priority.example.com/'))
+          : variables.ann.filter(k, k.startsWith('deadline-priority.example.com/')).all(k,
+              has(oldObject.metadata.annotations) && k in oldObject.metadata.annotations &&
+              oldObject.metadata.annotations[k] == variables.ann[k]))
+      message: "deadline-priority.example.com/* annotation은 operator만 쓸 수 있습니다"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: deadline-annotation}
+spec:
+  policyName: deadline-annotation
+  validationActions: [Deny]

@@ -72,7 +72,7 @@ API 이름과 시그니처는 각 프로젝트의 해당 release tag 소스에�
 
 ## 3. 방법 A: 스케줄러를 고치지 않고 operator로
 
-구현: [scripts/deadline-priority-controller.sh](../scripts/deadline-priority-controller.sh) (kubectl로 만든 최소 구현. 운영에서는 controller-runtime(Go)으로 Job을 watch하는 operator로 만듭니다)
+구현: [scripts/deadline-priority-controller.sh](../scripts/deadline-priority-controller.sh) (kubectl로 만든 최소 구현, Kueue·Volcano·KAI). Kueue용 Go operator 샘플: [operators/deadline-priority/](../operators/deadline-priority/) (controller-runtime, Job watch, 팀별 한도, ValidatingAdmissionPolicy, kind e2e)
 
 사용자는 Job에 마감 시각만 적습니다.
 

@@ -18,7 +18,8 @@
 이미지가 없는 새 노드 N대에 Pod를 하나씩 놓고 모든 노드가 동시에 받게 했습니다.
 
 - **p50 / p90**: Pod마다 "Pod 생성 → 컨테이너 시작"을 재서 50번째·90번째 백분위수를 적었습니다. p50은 보통 노드 하나, p90은 느린 쪽 노드의 시간입니다.
-- **gang 전체**: 첫 Pod 생성부터 **마지막** Pod의 컨테이너가 시작될 때까지입니다. 분산 학습이 실제로 기다리는 시간입니다.
+- **gang 전체**: 첫 Pod 생성부터 **가장 늦은** Pod의 컨테이너가 Running이 될 때까지입니다. 분산 학습이 실제로 기다리는 시간입니다.
+- 모두 Pod를 만든 시각부터 잰 경과 시간이고 더하는 값이 아닙니다. Pod는 스케줄러를 거치지 않고 `nodeName`으로 바로 놓았으므로 시간은 거의 다 이미지 pull입니다. 끝 시각은 `containerStatuses[].state.running.startedAt`입니다(readiness probe 없음).
 
 | 노드 수 | NAT gateway<br>p50 | NAT gateway<br>p90 | NAT gateway<br>**gang 전체** | VPC endpoint<br>p50 | VPC endpoint<br>p90 | VPC endpoint<br>**gang 전체** |
 |---|---|---|---|---|---|---|

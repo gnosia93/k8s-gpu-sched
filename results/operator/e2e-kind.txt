@@ -1,0 +1,102 @@
+## 05:16:20 kind 클러스터와 Kueue v0.21.2
+Creating cluster "deadline-priority" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦   ...
+ ✓ Preparing nodes 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+ • Waiting ≤ 2m0s for control-plane = Ready ⏳  ...
+ ✓ Waiting ≤ 2m0s for control-plane = Ready ⏳
+ • Ready after 17s 💚
+Set kubectl context to "kind-deadline-priority"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-deadline-priority
+
+Not sure what to do next? 😅  Check out https://kind.sigs.k8s.io/docs/user/quick-start/
+Server Version: v1.37.0
+Waiting for deployment "kueue-controller-manager" rollout to finish: 0 of 1 updated replicas are available...
+deployment "kueue-controller-manager" successfully rolled out
+workloadpriorityclass.kueue.x-k8s.io/high unchanged
+workloadpriorityclass.kueue.x-k8s.io/normal unchanged
+workloadpriorityclass.kueue.x-k8s.io/low unchanged
+resourceflavor.kueue.x-k8s.io/default unchanged
+clusterqueue.kueue.x-k8s.io/cq-team-a unchanged
+namespace/team-a unchanged
+localqueue.kueue.x-k8s.io/lq-team-a unchanged
+namespace/team-x unchanged
+## 05:17:05 operator
+Image: "deadline-priority:dev" with ID "sha256:c9a28fa622c5a018d90f47da6e63b0808db5b26ea2b73614c9b6ee61e77d7c90" not yet present on node "deadline-priority-control-plane", loading...
+namespace/deadline-priority-system created
+serviceaccount/deadline-priority created
+clusterrole.rbac.authorization.k8s.io/deadline-priority created
+clusterrolebinding.rbac.authorization.k8s.io/deadline-priority created
+role.rbac.authorization.k8s.io/deadline-priority-leader-election created
+rolebinding.rbac.authorization.k8s.io/deadline-priority-leader-election created
+validatingadmissionpolicy.admissionregistration.k8s.io/deadline-annotation created
+validatingadmissionpolicybinding.admissionregistration.k8s.io/deadline-annotation created
+deployment.apps/deadline-priority created
+Waiting for deployment "deadline-priority" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "deadline-priority" rollout to finish: 0 of 1 updated replicas are available...
+deployment "deadline-priority" successfully rolled out
+## 05:17:08 1. S11 시나리오: a-1, a-2(normal, 마감 없음)로 CPU 쿼터 2를 채운다
+job.batch/a-1 created
+job.batch/a-2 created
+job.batch/a-urgent created
+job.batch/a-later created
+NAME       STATUS      COMPLETIONS   DURATION   AGE   PRIORITY-CLASS
+a-1        Suspended   0/1                      40s   normal
+a-2        Running     0/1           40s        40s   normal
+a-later    Suspended   0/1                      30s   normal
+a-urgent   Running     0/1           29s        30s   high
+NAME                 PRIORITY   ADMITTED   EVICTED
+job-a-1-921d2        500        False      Preempted
+job-a-2-1bee8        500        True       <none>
+job-a-later-3085e    500        <none>     <none>
+job-a-urgent-b7070   1000       True       <none>
+  PASS a-urgent normal → high
+  PASS a-urgent Admitted
+  PASS a-later는 normal 그대로
+  PASS a-1 또는 a-2 하나가 선점됨
+## 05:17:49 2. 팀 한도(2개): 마감이 급한 Job 2개를 더 낸다
+job.batch/a-urgent2 created
+job.batch/a-urgent3 created
+  PASS a-urgent2 high(두 번째)
+  PASS a-urgent3는 한도에 걸려 normal
+  PASS a-urgent3에 NamespaceLimitReached event
+## 05:18:14 3. ValidatingAdmissionPolicy
+  The jobs "x-1" is invalid: : ValidatingAdmissionPolicy 'deadline-annotation' with binding 'deadline-annotation' denied request: 이 namespace에서는 example.com/deadline을 쓸 수 없습니다(namespace label deadline-priority.example.com/enabled=true 필요)
+  PASS opt-in 안 된 namespace의 마감 거부
+  The jobs "a-bad" is invalid: : ValidatingAdmissionPolicy 'deadline-annotation' with binding 'deadline-annotation' denied request: example.com/deadline은 2027-01-02T15:00:00Z 형식(UTC)이어야 합니다
+  PASS 형식 오류 거부
+  The jobs "a-later" is invalid: : ValidatingAdmissionPolicy 'deadline-annotation' with binding 'deadline-annotation' denied request: deadline-priority.example.com/* annotation은 operator만 쓸 수 있습니다
+  PASS 사용자가 기록 annotation을 넣으면 거부
+## 05:18:14 event와 operator log
+JOB                   TYPE      REASON                         NOTE
+a-urgent              Normal    PriorityRaised                 마감까지 4m59s 남아 우선순위를 normal → high로 올렸습니다
+a-urgent2             Normal    PriorityRaised                 마감까지 3m0s 남아 우선순위를 normal → high로 올렸습니다
+a-urgent3             Warning   NamespaceLimitReached          namespace team-a에서 high로 올린 Job이 이미 2개(한도 2)라 기다립니다
+a-urgent3             Warning   NamespaceLimitReached          namespace team-a에서 high로 올린 Job이 이미 2개(한도 2)라 기다립니다
+{"level":"info","ts":"2026-12-30T05:17:07Z","logger":"setup","msg":"시작","highWithin":86400,"normalWithin":259200,"highClass":"high","normalClass":"normal","requireNamespaceLabel":true,"maxHighPerNamespace":2}
+{"level":"info","ts":"2026-12-30T05:17:07Z","logger":"controller-runtime.metrics","msg":"Starting metrics server"}
+{"level":"info","ts":"2026-12-30T05:17:07Z","logger":"controller-runtime.metrics","msg":"Serving metrics server","bindAddress":":8080","secure":false}
+{"level":"info","ts":"2026-12-30T05:17:07Z","msg":"starting server","name":"health probe","addr":"[::]:8081"}
+{"level":"info","ts":"2026-12-30T05:17:07Z","logger":"leaderelection","msg":"Attempting to acquire leader lease...","lock":"deadline-priority-system/deadline-priority.example.com"}
+{"level":"info","ts":"2026-12-30T05:17:07Z","logger":"leaderelection","msg":"Successfully acquired lease","lock":"deadline-priority-system/deadline-priority.example.com"}
+{"level":"info","ts":"2026-12-30T05:17:07Z","msg":"Starting EventSource","controller":"deadline-priority","controllerGroup":"batch","controllerKind":"Job","source":"kind source: *v1.Job"}
+{"level":"info","ts":"2026-12-30T05:17:07Z","msg":"Starting Controller","controller":"deadline-priority","controllerGroup":"batch","controllerKind":"Job"}
+{"level":"info","ts":"2026-12-30T05:17:07Z","msg":"Starting workers","controller":"deadline-priority","controllerGroup":"batch","controllerKind":"Job","worker count":1}
+{"level":"error","ts":"2026-12-30T05:17:18Z","msg":"Reconciler error","controller":"deadline-priority","controllerGroup":"batch","controllerKind":"Job","Job":{"name":"a-urgent","namespace":"team-a"},"namespace":"team-a","name":"a-urgent","reconcileID":"a3ecc56a-e9f1-46a6-9291-fda466d315c6","error":"Operation cannot be fulfilled on jobs.batch \"a-urgent\": the object has been modified; please apply your changes to the latest version and try again","stacktrace":"sigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).reconcileHandler\n\tsigs.k8s.io/controller-runtime@v0.25.3/pkg/internal/controller/controller.go:497\nsigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).processNextWorkItem\n\tsigs.k8s.io/controller-runtime@v0.25.3/pkg/internal/controller/controller.go:440\nsigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).Start.func1.1\n\tsigs.k8s.io/controller-runtime@v0.25.3/pkg/internal/controller/controller.go:315"}
+{"level":"info","ts":"2026-12-30T05:17:18Z","msg":"우선순위를 올림","controller":"deadline-priority","controllerGroup":"batch","controllerKind":"Job","Job":{"name":"a-urgent","namespace":"team-a"},"namespace":"team-a","name":"a-urgent","reconcileID":"509c44d1-9f01-4846-9995-70b316d62348","job":{"name":"a-urgent","namespace":"team-a"},"from":"normal","to":"high","left":"4m59s"}
+{"level":"error","ts":"2026-12-30T05:17:49Z","msg":"Reconciler error","controller":"deadline-priority","controllerGroup":"batch","controllerKind":"Job","Job":{"name":"a-urgent2","namespace":"team-a"},"namespace":"team-a","name":"a-urgent2","reconcileID":"e0e7df3c-0825-4595-ba49-d65af5ecde88","error":"Operation cannot be fulfilled on jobs.batch \"a-urgent2\": the object has been modified; please apply your changes to the latest version and try again","stacktrace":"sigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).reconcileHandler\n\tsigs.k8s.io/controller-runtime@v0.25.3/pkg/internal/controller/controller.go:497\nsigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).processNextWorkItem\n\tsigs.k8s.io/controller-runtime@v0.25.3/pkg/internal/controller/controller.go:440\nsigs.k8s.io/controller-runtime/pkg/internal/controller.(*Controller[...]).Start.func1.1\n\tsigs.k8s.io/controller-runtime@v0.25.3/pkg/internal/controller/controller.go:315"}
+{"level":"info","ts":"2026-12-30T05:17:49Z","msg":"우선순위를 올림","controller":"deadline-priority","controllerGroup":"batch","controllerKind":"Job","Job":{"name":"a-urgent2","namespace":"team-a"},"namespace":"team-a","name":"a-urgent2","reconcileID":"7594ad53-83c3-4a05-82c4-d9711a9b7ce5","job":{"name":"a-urgent2","namespace":"team-a"},"from":"normal","to":"high","left":"3m0s"}
+## 결과: PASS 10, FAIL 0
+Deleting cluster "deadline-priority" ...
+Deleted nodes: ["deadline-priority-control-plane"]

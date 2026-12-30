@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: deadline-priority, namespace: deadline-priority-system}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: deadline-priority}}
+  template:
+    metadata: {labels: {app: deadline-priority}}
+    spec:
+      serviceAccountName: deadline-priority
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: manager
+          image: deadline-priority:dev            # 빌드한 이미지로 바꾼다(예: <account>.dkr.ecr.<region>.amazonaws.com/deadline-priority:v0.1.0)
+          args:
+            - --leader-elect
+            - --high-within=24h
+            - --normal-within=72h
+            - --high-class=high
+            - --normal-class=normal
+            - --require-namespace-label=true
+            - --max-high-per-namespace=2
+          ports:
+            - {name: metrics, containerPort: 8080}
+            - {name: probes, containerPort: 8081}
+          livenessProbe: {httpGet: {path: /healthz, port: probes}}
+          readinessProbe: {httpGet: {path: /readyz, port: probes}}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
