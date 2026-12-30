@@ -152,6 +152,25 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 - **gang 전체**: 첫 Pod 생성부터 **가장 늦은** Pod의 컨테이너가 Running이 될 때까지입니다. 분산 학습은 Pod가 모두 떠야 시작하므로 실제로 기다리는 시간은 이 값입니다. 예를 들어 8대, VPC endpoint의 276s와 279s는 "보통 노드는 276초, 가장 느린 노드는 279초에 끝났다"는 뜻입니다. 3초가 따로 더 걸린 단계가 있는 것이 아닙니다. 즉 Pod 8개 각각의 값을 늘어놓았을 때 가운데 값이 276초, 8개가 모두 뜨기까지(거의 최댓값)가 279초입니다.
 - **스케줄링 시간은 들어 있지 않습니다.** 위에서처럼 노드를 직접 정했으므로, 276초·279초는 대부분 노드가 이미지를 받아 압축을 풀고 디스크에 쓰는 시간입니다. 실제 학습 Job이라면 이 앞에 스케줄링 시간(Kueue admission, kube-scheduler나 Volcano·KAI의 bind)이 더해집니다.
 
+<details>
+<summary><b>Pod 하나에 어떤 시각이 찍히나 (샘플)</b></summary>
+
+I1과 같은 방식(`nodeName` 지정)으로 로컬 kind 클러스터에서 Pod 하나를 띄워 찍었습니다. 이미지는 401MB짜리라 시간은 짧지만, 찍히는 항목은 같습니다([원본](results/i1-image-pull/event-sample.md)).
+
+| 시각 | 어디에 기록되나 | 항목 | 뜻 |
+|---|---|---|---|
+| 07:01:04 | Pod `metadata` | `creationTimestamp` | Pod 생성. **측정 시작** |
+| 07:01:04 | event(kubelet) | `Pulling` | 노드가 이미지를 받기 시작 |
+| 07:01:37 | event(kubelet) | `Pulled` | "Successfully pulled image ... **in 32.432s**". 받는 데 걸린 시간이 message에 들어 있음 |
+| 07:01:37 | event(kubelet) | `Created`, `Started` | 컨테이너 만들고 시작 |
+| 07:01:37 | Pod `status.containerStatuses` | `state.running.startedAt` | 컨테이너 시작 시각. **측정 끝** → 33초 |
+| 07:01:37 | Pod `status.conditions` | `Ready` | readiness probe가 없어서 컨테이너 시작과 같은 시각 |
+
+- `startedAt`은 event가 아니라 **Pod status**에 기록됩니다(`kubectl get pod -o yaml`). event(`kubectl get events`)는 kubelet이 남기는 기록이고, I1 스크립트는 `Pulled` event의 message에서 pull 시간도 함께 읽었습니다.
+- **`Scheduled` event가 없습니다.** 스케줄러를 거치지 않았기 때문입니다. `nodeName` 없이 만든 Pod에는 맨 앞에 `Scheduled  default-scheduler  Successfully assigned ... to <노드>`가 찍힙니다. 실제 학습 Job이라면 `creationTimestamp`와 이 `Scheduled` 사이가 스케줄링 시간입니다.
+
+</details>
+
 | 노드 수 | public ECR + NAT gateway<br>Pod 하나(중간값) | public ECR + NAT gateway<br>**gang 전체** | private ECR + VPC endpoint<br>Pod 하나(중간값) | private ECR + VPC endpoint<br>**gang 전체** |
 |---|---|---|---|---|
 | 8 | 279s | 281s | 276s | 279s |
