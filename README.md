@@ -142,19 +142,23 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 | 5 | 노드가 수백 대면 P2P(Peer-to-Peer) 배포(Dragonfly, Spegel) | 노드끼리 layer를 나눠 받아 registry 트래픽이 줄어듭니다 | peer에서 받았지만 노드 하나의 시간은 줄지 않음(Spegel 254s, Dragonfly 428s) |
 | - | Kueue `waitForPodsReady.timeout`을 가장 느린 pull 시간보다 길게 | 이미지를 받는 중인 gang이 timeout으로 evict되지 않습니다 | |
 
-**측정 결과 ([I1](docs/test-scenarios.md#i1)):** 10.2GB 학습 이미지를 이미지가 없는 새 노드(m5.xlarge + gp3)에서 동시에 받았습니다. p50은 Pod별 "Pod 생성 → 컨테이너 시작" 시간의 중간값이고, gang 시작 시간은 첫 Pod 생성부터 마지막 컨테이너 시작까지입니다.
+**측정 결과 ([I1](docs/test-scenarios.md#i1)):** 이미지가 없는 새 노드(m5.xlarge, gp3 기본값) N대에 Pod를 하나씩 놓고, 모든 노드가 10.2GB 학습 이미지를 **동시에** 받게 했습니다. 이미지를 어디서 받느냐(경로)만 바꿔 두 번 쟀습니다.
 
-| 노드 수 | public ECR + NAT gateway: p50 | gang 시작 시간 | private ECR + VPC endpoint: p50 | gang 시작 시간 |
+- **Pod 하나(중간값)**: Pod마다 "Pod 생성 → 컨테이너 시작"을 재서 가운데 값(p50, 50번째 백분위수)을 적었습니다. 보통 노드 하나가 걸린 시간입니다.
+- **gang 전체**: 첫 Pod 생성부터 **마지막** Pod의 컨테이너가 시작될 때까지입니다. 분산 학습은 Pod가 모두 떠야 시작하므로, 실제로 기다리는 시간은 이 값입니다.
+
+| 노드 수 | public ECR + NAT gateway<br>Pod 하나(중간값) | public ECR + NAT gateway<br>**gang 전체** | private ECR + VPC endpoint<br>Pod 하나(중간값) | private ECR + VPC endpoint<br>**gang 전체** |
 |---|---|---|---|---|
 | 8 | 279s | 281s | 276s | 279s |
 | 16 | 278s | 284s | 275s | 277s |
 | 32 | 294s | 498s | 275s | 282s |
 | 64 | 346s | 712s | 274s | 279s |
-| 128 | 456s | **789s** | 273s | **279s** |
-| 미리 받아 둔 노드 8대 | | **1s** | | |
+| 128 | 456s | **789s(13분)** | 273s | **279s(4.6분)** |
+
+같은 이미지를 **이미 받아 둔** 노드 8대에서 다시 시작하면 gang 전체가 **1초** 안에 떴습니다([I1c](docs/test-scenarios.md#i1c)).
 
 - NAT gateway 경로는 32대부터 늘어졌고, 128대에서 13분이 걸렸습니다. VPC endpoint 경로는 128대까지 그대로였습니다.
-- 노드 하나의 상한은 약 275초(약 37MB/s)였습니다. 압축 해제와 디스크 쓰기에서 정해지는 값이라, 이보다 빠르게 하려면 SOCI·NVMe·미리 받기가 필요합니다.
+- 노드 하나의 상한은 약 275초(약 37MB/s)였습니다. 네트워크가 아니라 노드 안의 압축 해제와 디스크 쓰기에서 정해지는 값이라([I3](docs/test-scenarios.md#i3)), 이보다 빠르게 하려면 SOCI·NVMe·미리 받기가 필요합니다.
 - Kueue `waitForPodsReady.timeout`(이 저장소 설정 2분)은 이 시간보다 길어야 합니다.
 
 **방법별 측정 ([I2](docs/test-scenarios.md#i2)):** 위 방법을 하나씩 켜고 새 노드 1대(m6i.xlarge, P2P는 2대)에서 같은 이미지를 받았습니다. **노드 하나에서는 디스크(압축 해제와 쓰기)가 병목**이라, 디스크를 올리지 않으면 SOCI, pull through cache, P2P 모두 빨라지지 않았습니다. 결과 표, 해석, 방법마다의 설정과 명령어는 [docs/image-pull.md](docs/image-pull.md#방법별-측정-i2)에 있습니다. pull을 단계별로 나눠 재 보면([I3](docs/test-scenarios.md#i3)) gp3 기본값에서는 디스크 쓰기(압축 blob + 압축을 푼 20GB), gp3 1000 MiB/s에서는 gzip 압축 해제(CPU 코어 1개, 132초)가 병목이었습니다. 그래서 디스크와 SOCI parallel pull을 함께 올려야 네트워크 시간(62초)까지 내려갑니다([단계별 시간](docs/image-pull.md#단계별-시간-i3)).

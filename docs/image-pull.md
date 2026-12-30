@@ -15,16 +15,18 @@
   - **NAT(Network Address Translation) gateway:** public ECR(Elastic Container Registry, `public.ecr.aws`) → 인터넷 → NAT gateway 1개(AZ 2a) → 노드
   - **VPC(Virtual Private Cloud) endpoint:** 같은 이미지를 private ECR에 복사 → `ecr.api`·`ecr.dkr` interface endpoint + S3 gateway endpoint → 노드. public ECR용 VPC endpoint는 없어서 private ECR로 옮겨야 합니다.
 
-p50·p90(50번째·90번째 백분위수)은 Pod별 "Pod 생성 → 컨테이너 시작" 시간이고, gang 시작 시간은 첫 Pod 생성부터 마지막 컨테이너 시작까지입니다.
+이미지가 없는 새 노드 N대에 Pod를 하나씩 놓고 모든 노드가 동시에 받게 했습니다.
 
-| 노드 수 | NAT gateway: p50 | p90 | **gang 시작 시간** | VPC endpoint: p50 | p90 | **gang 시작 시간** |
+- **p50 / p90**: Pod마다 "Pod 생성 → 컨테이너 시작"을 재서 50번째·90번째 백분위수를 적었습니다. p50은 보통 노드 하나, p90은 느린 쪽 노드의 시간입니다.
+- **gang 전체**: 첫 Pod 생성부터 **마지막** Pod의 컨테이너가 시작될 때까지입니다. 분산 학습이 실제로 기다리는 시간입니다.
+
+| 노드 수 | NAT gateway<br>p50 | NAT gateway<br>p90 | NAT gateway<br>**gang 전체** | VPC endpoint<br>p50 | VPC endpoint<br>p90 | VPC endpoint<br>**gang 전체** |
 |---|---|---|---|---|---|---|
 | 8 | 279s | 279s | **281s** | 276s | 278s | **279s** |
 | 16 | 278s | 281s | **284s** | 275s | 277s | **277s** |
 | 32 | 294s | 360s | **498s** | 275s | 278s | **282s** |
 | 64 | 346s | 437s | **712s** | 274s | 276s | **279s** |
 | 128 | 456s | 625s | **789s** | 273s | 276s | **279s** |
-| 미리 받아 둔 노드 8대 ([I1c](test-scenarios.md#i1c)) | | | **1s** | | | |
 
 - **NAT gateway 경로는 32대부터 늘어집니다.** 128대에서는 gang 시작 시간이 789초(13분)였고, 노드당 평균 속도는 약 22MB/s까지 떨어졌습니다. 전체 합계는 약 2.8GB/s(22Gbps)로 NAT gateway 상한(100Gbps)보다 훨씬 낮았습니다. 그래서 NAT gateway 공인 IP **하나**로 몰리는 요청을 public ECR이나 그 앞단이 제한하는 것으로 보입니다(추정).
 - **VPC endpoint 경로는 128대까지 그대로입니다.** 노드 수와 관계없이 gang 시작 시간이 277~282초였습니다.
