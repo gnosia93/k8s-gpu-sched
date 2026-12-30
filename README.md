@@ -171,6 +171,7 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 |---|---|
 | [docs/concepts.md](docs/concepts.md) | gang scheduling, Kueue/TAS 개념, Kueue의 한계, Kueue vs KAI 기능 점검표, 대안 스케줄러 |
 | [docs/test-results.md](docs/test-results.md) | 테스트 환경과 Phase별 결과표 (Phase 0~4) |
+| [docs/policy-support.md](docs/policy-support.md) | 고객 정책별 지원 여부(기본 기능 / alpha / 확장 필요)와 근거 테스트 |
 | [docs/preemption-and-extension.md](docs/preemption-and-extension.md) | 기본 기능으로 안 되는 선점 정책, Kueue 확장 API로 만드는 방법 |
 | [docs/cases-and-references.md](docs/cases-and-references.md) | LG U+ 사례, 솔루션별 도입 회사와 규모 |
 | [docs/image-pull.md](docs/image-pull.md) | 대규모 학습 시작 시 컨테이너 이미지 다운로드 병목과 해결 방법 |
