@@ -147,7 +147,8 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 - Pod는 스케줄러를 거치지 않고 `nodeName`으로 노드에 바로 놓았습니다. 그래서 시간은 거의 다 **이미지 pull**입니다. 끝 시각은 컨테이너가 Running이 된 시각(`containerStatuses[].state.running.startedAt`)입니다. readiness probe가 없어 Pod Ready도 거의 같은 시각입니다.
 - 두 값 모두 **Pod를 만든 시각부터 잰 경과 시간**입니다. 더하는 값이 아닙니다. Pod N개는 한 번의 `kubectl apply`로 거의 동시에 만들었습니다.
 - **Pod 하나(중간값)**: Pod마다 "Pod 생성 → 컨테이너 Running"을 재서 가운데 값(p50, 50번째 백분위수)을 적었습니다. 보통 노드 하나가 걸린 시간입니다.
-- **gang 전체**: 첫 Pod 생성부터 **가장 늦은** Pod의 컨테이너가 Running이 될 때까지입니다. 분산 학습은 Pod가 모두 떠야 시작하므로 실제로 기다리는 시간은 이 값입니다. 예를 들어 8대, VPC endpoint의 276s와 279s는 "보통 노드는 276초, 가장 느린 노드는 279초에 끝났다"는 뜻입니다. 3초가 따로 더 걸린 단계가 있는 것이 아닙니다.
+- **gang 전체**: 첫 Pod 생성부터 **가장 늦은** Pod의 컨테이너가 Running이 될 때까지입니다. 분산 학습은 Pod가 모두 떠야 시작하므로 실제로 기다리는 시간은 이 값입니다. 예를 들어 8대, VPC endpoint의 276s와 279s는 "보통 노드는 276초, 가장 느린 노드는 279초에 끝났다"는 뜻입니다. 3초가 따로 더 걸린 단계가 있는 것이 아닙니다. 즉 Pod 8개 각각의 값을 늘어놓았을 때 가운데 값이 276초, 8개가 모두 뜨기까지(거의 최댓값)가 279초입니다.
+- **스케줄링 시간은 들어 있지 않습니다.** Pod를 `nodeName`으로 노드를 정해서 만들었기 때문에 노드 배정은 거의 0초입니다. 276초·279초는 대부분 노드가 10.2GB 이미지를 받아 압축을 풀고 디스크에 쓰는 시간입니다. 실제 학습 Job이라면 이 앞에 스케줄링 시간(Kueue admission, kube-scheduler나 Volcano·KAI의 bind)이 더해집니다.
 
 | 노드 수 | public ECR + NAT gateway<br>Pod 하나(중간값) | public ECR + NAT gateway<br>**gang 전체** | private ECR + VPC endpoint<br>Pod 하나(중간값) | private ECR + VPC endpoint<br>**gang 전체** |
 |---|---|---|---|---|
