@@ -66,7 +66,7 @@ Kueue, Volcano, KAI Scheduler가 같은 노드의 자원을 두고 경쟁하지 
 | 계층 | Cohort (계층 Cohort) | Queue `parent` | Queue `parentQueue` |
 
 > [!NOTE]
-> KAI Scheduler 필드 이름은 설치 후 CRD(CustomResourceDefinition)로 다시 확인해서 고칩니다.
+> KAI Scheduler 필드 이름(`quota`, `limit`, `overQuotaWeight`, `parentQueue`)은 v0.22.0 설치 후 실제로 쓴 [manifests/kai/queues.yaml](../manifests/kai/queues.yaml)과 같습니다.
 
 > [!NOTE]
 > **Kueue DynamicQuotaOrchestrator (v1alpha1)**: CapacityProvider가 보고한 실제 용량(노드 추가·삭제, 오토스케일링 등)에 맞춰 Cohort/ClusterQueue의 effective quota를 자동으로 다시 나누는 alpha 기능입니다. Helm `enableAlphaAPIs: true`가 필요합니다. 팀 수요에 따른 배분이 아니라 "용량 변화에 따른 재배분"이라서 선택 항목으로 둡니다.

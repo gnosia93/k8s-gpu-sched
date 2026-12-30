@@ -27,7 +27,7 @@
 
 | 필요 기능 | Kueue + TAS (+ ValidatingAdmissionPolicy) | Kueue + Volcano | Volcano 단독 | KAI 단독 |
 |---|---|---|---|---|
-| gang (all-or-nothing) | ✅ Job 단위 ([S5a](docs/test-scenarios.md#s5a), [S5b](docs/test-scenarios.md#s5b)) | ✅ Job 단위 + Pod 단위 ([KV1](docs/test-scenarios.md#kv1), [KV2](docs/test-scenarios.md#kv2)) | ✅ Pod 단위 ([V0](docs/test-scenarios.md#v0), [V5](docs/test-scenarios.md#v5)) | ✅ Pod 단위 ([K5](docs/test-scenarios.md#k5)) |
+| gang (all-or-nothing, [Job 단위와 Pod 단위](docs/concepts.md#gang-scheduling의-job-단위와-pod-단위)) | ✅ Job 단위 ([S5a](docs/test-scenarios.md#s5a), [S5b](docs/test-scenarios.md#s5b)) | ✅ Job 단위 + Pod 단위 ([KV1](docs/test-scenarios.md#kv1), [KV2](docs/test-scenarios.md#kv2)) | ✅ Pod 단위 ([V0](docs/test-scenarios.md#v0), [V5](docs/test-scenarios.md#v5)) | ✅ Pod 단위 ([K5](docs/test-scenarios.md#k5)) |
 | 다른 Pod와 경합할 때 gang 유지 | ❌ → ValidatingAdmissionPolicy로 ✅ ([S7](docs/test-scenarios.md#s7), [S7b](docs/test-scenarios.md#s7b)) | ✅ bind 보류, 깨지지 않음 ([KV2](docs/test-scenarios.md#kv2)) | ➖ | ➖ |
 | 팀별 쿼터 | ✅ ([S1](docs/test-scenarios.md#s1)) | Kueue가 담당 | ✅ ([V0](docs/test-scenarios.md#v0)) | ✅ ([K0](docs/test-scenarios.md#k0)) |
 | 우선순위 선점 | ✅ Job 단위 ([S2](docs/test-scenarios.md#s2)) | ✅ Kueue가 Job 단위로 ([KV3](docs/test-scenarios.md#kv3)) | ⚠️ Pod 단위 evict ([V2](docs/test-scenarios.md#v2)) | ✅ gang 단위 ([K2](docs/test-scenarios.md#k2)) |

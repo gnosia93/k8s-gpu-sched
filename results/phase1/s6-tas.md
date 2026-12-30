@@ -16,6 +16,7 @@ ip-192-168-187-155.ap-northeast-2.compute.internal block-1 rack-3
 - tas-block-req: Pod 4 x GPU 8, required=block (block 하나 = 노드 4대 = 32 GPU)
 - tas-rack-req-big: Pod 3 x GPU 8, required=rack (24 GPU는 rack 하나에 안 들어감 → Pending이어야 함)
 - tas-rack-pref: Pod 3 x GPU 8, preferred=rack (rack 하나에 안 들어가면 가까운 곳에 나눠 배치)
+  - (나중에 덧붙임) 실제 제출은 아래 로그처럼 Pod 2개(`replicas=2`)였습니다. 위 설명은 실행 당시 스크립트의 문구이고, 스크립트는 뒤에 Pod 2개 기준으로 고쳤습니다. rack을 넘는 preferred는 S6b에서 쟀습니다.
 
 09:58:22 submitted team-a/tas-rack-req replicas=2 gpu/pod=8 prio=high
 09:58:23 submitted team-b/tas-rack-req-big replicas=3 gpu/pod=8 prio=high

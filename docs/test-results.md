@@ -244,7 +244,7 @@ EC2 m6i.xlarge(AL2023, containerd 2.3.7 `ctr`)에서 같은 10.21GB 이미지의
 
 ### Phase 4. KWOK 대규모 (가짜 노드 192대, GPU 1,536장)
 
-KWOK 가짜 노드 192대(노드당 GPU 8장, H100 flavor 128대 / A100 flavor 64대, H100 block 4개 × rack 8개, A100 block 2개 × rack 8개, rack당 노드 4대), 팀 16개. Workload 크기는 Pod 1/2/4/8개 x GPU 8장 = 50/25/15/10%, 우선순위 low 30 / normal 60 / high 10%, seed 42로 고정했습니다.
+KWOK 가짜 노드 192대(노드당 GPU 8장, H100 flavor 128대 / A100 flavor 64대, H100 block 4개 × rack 8개, A100 block 2개 × rack 8개, rack당 노드 4대. 생성 로그에서는 Ready 190대, Unknown 2대), 팀 16개. Workload 크기는 Pod 1/2/4/8개 x GPU 8장 = 50/25/15/10%, 우선순위 low 30 / normal 60 / high 10%, seed 42로 고정했습니다.
 
 > [!WARNING]
 > Pod 실행 시간은 KWOK annotation으로 60~300초를 주었지만 **그보다 빨리 끝났습니다.** Workload 2,000개(평균 GPU 19.2장, 평균 180초)는 GPU 1,536장으로 약 75분이 걸려야 하는데 10분 안에 거의 다 끝났습니다. 그래서 아래 [L1](test-scenarios.md#l1)과 [L5](test-scenarios.md#l5)는 GPU 용량보다 **스케줄러가 Job을 얼마나 빨리 받아서 bind하는지(처리량)** 를 본 결과입니다. "Running Pod의 GPU 합계"도 순간값이라 활용률 비교에 쓰지 않았습니다.

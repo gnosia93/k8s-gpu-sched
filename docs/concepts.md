@@ -51,7 +51,7 @@
 > TAS의 **목적은 위치**지만, 위치를 계산하려면 노드별 빈 GPU를 알아야 하므로 **부수 효과로 실제 용량을 확인**하게 됩니다(테스트 [S5b](test-scenarios.md#s5b)). 노드 계층이 따로 없어도 hostname 한 단계짜리 Topology로 이 효과를 얻을 수 있습니다.
 
 ### Kueue의 한계
-- **Kueue는 admission 단계만 담당합니다.** Pod를 실제 노드에 배치하는 일은 kube-scheduler가 합니다. 그래서 Pod 단위의 엄격한 gang scheduling(co-scheduling)과는 다릅니다. 예외로 TAS를 쓰면 Kueue가 Pod에 scheduling gate와 nodeSelector를 넣어서 배치에도 관여합니다.
+- **Kueue는 admission 단계만 담당합니다.** Pod를 실제 노드에 배치하는 일은 kube-scheduler가 합니다. 그래서 Pod 단위의 엄격한 gang scheduling(co-scheduling)과는 다릅니다([아래](#gang-scheduling의-job-단위와-pod-단위)). 예외로 TAS를 쓰면 Kueue가 Pod에 scheduling gate와 nodeSelector를 넣어서 배치에도 관여합니다.
 - **Kueue만으로 gang이 충분한가**는 구성에 따라 다릅니다.
 
   | 구성 | 평가 | 근거 |
@@ -62,6 +62,47 @@
   | MPI(Message Passing Interface)처럼 모든 Pod의 동시 bind가 꼭 필요한 작업 | Pod 단위 gang(Volcano, KAI, Coscheduling)이 더 확실 | [V5](test-scenarios.md#v5), [K5](test-scenarios.md#k5) |
 - Pod 단위 gang scheduling이 필요하면 아래 대안이 있습니다.
 - 사용량에 따라 우선순위를 동적으로 바꾸거나, 데드라인/SLA로 정렬하는 등 고객 고유의 비즈니스 규칙은 기본 기능만으로 표현하기 어려울 수 있습니다.
+
+### gang scheduling의 Job 단위와 Pod 단위
+
+README와 이 문서의 표에서 "Job 단위", "Pod 단위"라는 말은 **서로 다른 두 가지**를 가리킵니다.
+
+1. **all-or-nothing을 어느 단계에서 보장하나**: 쿼터 admission(Job 단위)이냐, 노드 bind(Pod 단위)냐
+2. **선점과 장애 처리를 무엇 단위로 하나**: Job(gang) 전체를 내보내느냐, Pod를 하나씩 내보내느냐
+
+> [!NOTE]
+> **admission**: Kueue가 Job(Workload)을 쿼터 안에서 실행해도 된다고 허락하는 단계입니다. 허락하면 Job의 `suspend`를 풀고, 그때 Pod가 만들어집니다. **bind**: 스케줄러가 Pod 하나를 특정 노드에 배치하는 단계입니다(`pods/binding`). Kueue는 admission만 하고 bind는 하지 않습니다([architecture.md](architecture.md)).
+
+#### 1. all-or-nothing을 보장하는 단계
+
+| 구성 | 보장하는 단계 | 어떻게 | 확인한 것 |
+|---|---|---|---|
+| Kueue 단독 | **admission(Job 단위)** | Workload의 Pod 전체 요청량이 쿼터에 들어갈 때만 Job을 풉니다. Pod bind는 kube-scheduler가 Pod마다 따로 합니다 | 쿼터가 맞으면 deadlock 없음([S5a](test-scenarios.md#s5a)). 하지만 쿼터와 실제 노드가 어긋나면 Pod 7개만 bind되어 GPU 56장을 쥐고 기다림([S5c](test-scenarios.md#s5c)). Kueue 밖 Pod가 admission과 bind 사이에 노드를 가져가면 gang이 깨짐(3회 중 3회, [S7](test-scenarios.md#s7)) |
+| Kueue + TAS | admission(Job 단위) + 노드 지정 | TAS가 admission 때 실제 노드 용량을 보고 Pod마다 노드를 정해 nodeSelector로 넣습니다 | 노드가 모자라면 admission 자체를 거부([S5b](test-scenarios.md#s5b)). admission 시점의 노드 상태만 보므로 [S7](test-scenarios.md#s7)의 경합은 못 막음. ValidatingAdmissionPolicy로 Kueue 밖 GPU Pod를 막아 해결([S7b](test-scenarios.md#s7b)) |
+| Volcano 단독 | **bind(Pod 단위)** | PodGroup `minMember`개를 모두 놓을 자리가 있을 때만 한꺼번에 bind합니다 | deadlock 없음([V0](test-scenarios.md#v0)), 노드가 모자라면 하나도 bind하지 않음([V5](test-scenarios.md#v5)) |
+| KAI 단독 | **bind(Pod 단위)** | pod-grouper가 Job마다 PodGroup(`minMember`)을 만들고, 그 수를 다 놓을 수 있을 때만 bind합니다 | deadlock 없음([K0](test-scenarios.md#k0)), "Resources were found for 7 pods while 8 are required"로 하나도 bind하지 않음([K5](test-scenarios.md#k5)) |
+| Kueue + Volcano | **둘 다** | Kueue가 쿼터로 admission하고, Volcano가 PodGroup으로 bind합니다 | 쿼터와 노드가 어긋나도 Pod 0개 bind, GPU 낭비 없음([KV1](test-scenarios.md#kv1)). Kueue 밖 Pod와 경합해도 gang 유지([KV2](test-scenarios.md#kv2)) |
+
+정리하면, Job 단위 보장은 **"쿼터가 허락할 때만 Job을 시작한다"**이고, Pod 단위 보장은 **"실제 노드에 다 놓을 수 있을 때만 Pod를 bind한다"**입니다. Kueue 단독에서는 그 사이가 비어 있어서, 쿼터는 맞는데 노드가 모자라거나 다른 Pod가 끼어들면 일부 Pod만 뜰 수 있습니다. 이 빈틈을 줄이는 것이 TAS와 [`waitForPodsReady`](https://kueue.sigs.k8s.io/docs/tasks/manage/setup_wait_for_pods_ready/)이고(timeout 뒤 Job을 내보내고 다시 대기), 없애는 것이 Pod 단위 gang 스케줄러(Volcano, KAI)를 함께 쓰는 것입니다.
+
+#### 2. 선점과 장애 처리 단위
+
+| 구성 | 단위 | 확인한 것 |
+|---|---|---|
+| Kueue (단독, + Volcano) | **Job(Workload) 전체**. Pod를 evict하지 않고 Job을 다시 `suspend`합니다 | 우선순위 선점([S2](test-scenarios.md#s2)), 회수([S3](test-scenarios.md#s3)) 모두 Job 하나 전체. 노드 장애 시 Workload 전체를 내보내고 노드가 돌아오면 다시 실행([S8](test-scenarios.md#s8)). Volcano와 함께 써도 선점은 Kueue가 하고 Volcano는 선점하지 않음([KV3](test-scenarios.md#kv3)) |
+| KAI | **gang(PodGroup) 전체**. Pod를 evict합니다 | low Job 하나의 Pod 2개를 함께 evict([K2](test-scenarios.md#k2)), 가장 최근 Job 하나를 통째로 회수([K3](test-scenarios.md#k3)). 노드 장애 때 남은 Pod도 모두 evict. 다만 batch/v1 Job에서는 evict가 Pod 실패로 집계되어 Job이 Failed가 될 수 있음([N1](test-scenarios.md#n1), [K11](test-scenarios.md#k11)) |
+| Volcano | **Pod 하나씩**. 필요한 GPU 양만큼 Pod를 골라 evict합니다 | 회수할 때 A의 Job 2개에서 Pod 1개씩 빠짐([V3](test-scenarios.md#v3)). 우선순위를 올리면 Job 2개에서 Pod 1개씩만 evict되어 두 gang이 반쯤 남은 채 GPU 16장을 쥐고 기다림([V9](test-scenarios.md#v9), [V11](test-scenarios.md#v11)). 노드 장애 때 남은 Pod 7개가 GPU 56장을 쥔 채 계속 Running([N1](test-scenarios.md#n1)) |
+
+분산 학습은 Pod 하나만 빠져도 전체가 멈추므로, gang의 일부만 내보내면 남은 Pod가 GPU를 쥔 채 놀게 됩니다. 그래서 **선점과 장애 처리는 Job(gang) 전체 단위가 맞고**, 이 저장소에서는 Kueue와 KAI가 그렇게 동작했고 Volcano는 그렇지 않았습니다.
+
+#### 함께 보면
+
+| | 시작(all-or-nothing) | 선점·장애 |
+|---|---|---|
+| Kueue 단독 | Job 단위(admission). TAS로 보완 | Job 전체 |
+| Kueue + Volcano | Job 단위 + Pod 단위 | Job 전체(Kueue) |
+| Volcano 단독 | Pod 단위(bind) | **Pod 하나씩** |
+| KAI 단독 | Pod 단위(bind) | gang 전체 |
 
 ### 단독으로 쓸 때: 대규모 GPU 클러스터 활용률에 필요한 기능 점검 (Kueue vs KAI Scheduler)
 

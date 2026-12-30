@@ -168,7 +168,7 @@ flowchart TB
 
 | | kube-scheduler | Kueue (+ kube-scheduler) | Volcano | KAI Scheduler | Kueue + Volcano |
 |---|---|---|---|---|---|
-| 판단 단위 | Pod | Job(Workload). 배치는 Pod 단위 | Job(PodGroup) | Job(PodGroup) | 쿼터: Job, 배치: Job(PodGroup) |
+| 판단 단위([Job 단위와 Pod 단위](concepts.md#gang-scheduling의-job-단위와-pod-단위)) | Pod | Job(Workload). 배치는 Pod 단위 | Job(PodGroup) | Job(PodGroup) | 쿼터: Job, 배치: Job(PodGroup) |
 | 누가 bind | kube-scheduler | kube-scheduler | volcano-scheduler | **binder**(스케줄러는 BindRequest만 작성) | volcano-scheduler |
 | admission webhook 역할 | (없음) | Job에 `suspend` 주입, Kueue 객체 검증 | Volcano Job 기본값·검증, PodGroup·Queue 검증 | Pod 변환·검증, PodGroup·Queue·Topology 검증 | 둘 다 + VAP로 우회 Pod 차단 |
 | 쿼터·대기열 | ❌ | ClusterQueue·Cohort | Queue | Queue(계층) | Kueue |

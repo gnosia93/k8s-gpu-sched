@@ -8,7 +8,7 @@
 > **kube-scheduler**: Kubernetes 기본 스케줄러입니다. `Pending` 상태인 Pod를 **하나씩** 보고, 자원(CPU(Central Processing Unit), 메모리, `nvidia.com/gpu` 등)이 남는 노드에 배치합니다. Pod 여러 개를 "한 묶음"으로 다루지 않습니다.
 
 > [!NOTE]
-> **Gang scheduling (co-scheduling)**: 분산 학습 Job의 Pod 전체(예: 5개)를 **모두 배치할 수 있을 때만 한꺼번에** 배치하는 방식입니다(all-or-nothing). 일부만 배치되면 그 Pod들은 나머지 peer를 기다리며 GPU(Graphics Processing Unit)만 차지하게 됩니다. Job 두 개가 서로 GPU를 나눠 가지고 둘 다 시작하지 못하는 상태를 **deadlock**이라고 합니다.
+> **Gang scheduling (co-scheduling)**: 분산 학습 Job의 Pod 전체(예: 5개)를 **모두 배치할 수 있을 때만 한꺼번에** 배치하는 방식입니다(all-or-nothing). 일부만 배치되면 그 Pod들은 나머지 peer를 기다리며 GPU(Graphics Processing Unit)만 차지하게 됩니다. Job 두 개가 서로 GPU를 나눠 가지고 둘 다 시작하지 못하는 상태를 **deadlock**이라고 합니다. Job 단위(Kueue admission)와 Pod 단위(Volcano, KAI bind)의 차이는 [concepts.md](concepts.md#gang-scheduling의-job-단위와-pod-단위)에 있습니다.
 
 > [!NOTE]
 > **Extended resource**: Kubernetes가 기본으로 모르는 자원(예: `nvidia.com/gpu`)을 노드에 숫자로 광고하는 방식입니다. 보통 NVIDIA [device plugin](https://github.com/NVIDIA/k8s-device-plugin)이 값을 채우지만, `kubectl patch node --subresource=status`로 직접 넣을 수도 있습니다. 이 저장소의 "가짜 GPU 노드"는 이 방법을 씁니다. 스케줄러는 숫자만 보기 때문에 스케줄링 테스트에는 충분합니다.
