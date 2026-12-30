@@ -82,7 +82,7 @@ p50·p90(50번째·90번째 백분위수)은 Pod별 "Pod 생성 → 컨테이너
 - **미리 받아 두는 방법(11, 14b)은 학습 Pod 시작을 0~5초로 줄입니다.**
   - DaemonSet은 노드가 들어오자마자(1초 뒤) 받기 시작했습니다. 그래도 받는 데 걸리는 시간(270s)은 그대로입니다. 노드가 들어오고 바로 학습 Job이 오면 효과가 없습니다.
   - EBS snapshot은 노드가 뜰 때 이미 이미지가 있습니다. 하지만 snapshot에서 만든 volume은 블록을 처음 읽을 때 S3에서 가져옵니다([EBS 문서](https://docs.aws.amazon.com/ebs/latest/userguide/initalize-volume.html)). 그래서 처음 `import torch`가 75초였습니다.
-  - launch template에 `VolumeInitializationRate: 300`을 넣었지만 **EKS managed node group은 launch template을 복사하면서 이 값을 뺐습니다**(EKS가 만든 launch template에 없음, volume `InitializationType: default`). 그래서 Fast Snapshot Restore(FSR)를 켜고 다시 쟀습니다(14c). **컨테이너 0s, 첫 `import torch` 6.2s**로, 다 받은 노드(2.1s)에 가까웠습니다. 단, FSR이 `enabled`가 된 직후(23초 뒤)에 만든 volume에는 FSR이 적용되지 않았습니다(`FastRestored` 값 없음, 38.4s). 몇 분 뒤 다시 만든 volume은 `FastRestored: True`였습니다. FSR은 snapshot × AZ마다 시간당 과금되고, AZ마다 한 번에 빠르게 만들 수 있는 volume 수에 제한(volume creation credit)이 있습니다.
+  - launch template에 `VolumeInitializationRate: 300`을 넣었지만 **EKS managed node group은 launch template을 복사하면서 이 값을 뺐습니다**(EKS가 만든 launch template에 없음, volume `InitializationType: default`). 그래서 Fast Snapshot Restore(FSR)를 켜고 다시 쟀습니다(14c). **컨테이너 0s, 첫 `import torch` 6.2s**로, 다 받은 노드(2.1s)에 가까웠습니다. 단, FSR이 `enabled`가 된 직후(23초 뒤)에 만든 volume에는 FSR이 적용되지 않았습니다(`FastRestored` 값 없음, 38.4s). 몇 분 뒤 다시 만든 volume은 `FastRestored: True`였습니다. 비용과 켜고 끄는 시점은 [아래](#fast-snapshot-restore-비용과-켜고-끄는-시점)에 정리했습니다.
 - **SOCI lazy loading은 컨테이너를 10초 만에 띄우지만, 파일을 처음 읽을 때 느립니다**(`import torch` 17.1s vs 2.1s). 컨테이너가 뜬 뒤 백그라운드로 나머지를 받습니다(노드의 `/var/lib/soci-snapshotter-grpc`가 22GB까지 참). 학습은 시작하자마자 대부분의 파일을 읽으므로 실제 이득은 이 측정보다 작습니다.
   - 10MiB보다 작은 layer 29개는 index를 만들지 않아 처음에 그냥 받습니다(`min-layer-size` 기본값).
 - **slim image는 효과가 가장 확실합니다**(10.2GB → 3.07GB, 257s → 67s). 다만 DLC(Deep Learning Containers)에는 EFA(Elastic Fabric Adapter), NCCL(NVIDIA Collective Communications Library), OpenMPI 같은 multi-node 학습용 구성 요소가 들어 있습니다. 이걸 빼면 다시 넣어야 합니다. 이번 slim image에는 없습니다.
@@ -113,6 +113,40 @@ S3에 둔 10 GiB(safetensors 1.25 GiB × 8개)를 m6i.xlarge(네트워크 최대
 - FSx for Lustre는 첫 읽기 때 S3에서 파일을 가져오느라 느렸고(63s), 그 뒤에는 18s(약 570 MiB/s)였습니다. SCRATCH_2 1.2 TiB의 네트워크 처리량은 기본 약 240 MB/s이고 순간 최대가 더 높습니다([FSx 성능](https://docs.aws.amazon.com/fsx/latest/LustreGuide/performance.html)). 노드 수가 많아 같은 파일을 여러 노드가 읽거나, checkpoint를 써야 하면 FSx가 맞습니다. 노드 1대에서 한 번 읽는 이번 측정에서는 Mountpoint가 빨랐습니다.
 - FSx for Lustre에서 S3 경로는 그대로 보입니다(`ImportPath=s3://<bucket>/models` → `/models/demo/...`). Mountpoint는 `prefix models/`를 마운트 루트로 씁니다(`/demo/...`).
 - FSx for Lustre는 버전을 주지 않고 만들면 Lustre **2.10**으로 만들어졌습니다. 이 file system은 AL2023(kernel 6.12) 노드에서 마운트되지 않았습니다(`rc = -22`). 보안 그룹 규칙(FSx 보안 그룹 자기 자신 허용, 클러스터 보안 그룹에 FSx 보안 그룹 허용, TCP 988과 1018~1023)을 더해도 같았고, `--file-system-type-version 2.15`로 다시 만들자 바로 마운트됐습니다.
+
+#### Fast Snapshot Restore 비용과 켜고 끄는 시점
+
+**가격(서울):** [Fast Snapshot Restore(FSR)](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-fast-snapshot-restore.html)는 **DSU-hour(Data Services Unit-Hour)당 $0.855**입니다(AWS Price List API, `APN2-EBS:FastSnapshotRestore`).
+- snapshot 1개를 AZ 1개에서 켜 둔 1시간이 1 DSU-hour입니다.
+- 켜 둔 시간을 분 단위로 계산하고, **최소 1시간**은 냅니다([EBS 가격](https://aws.amazon.com/ebs/pricing/)).
+- volume 크기나 개수와는 관계없습니다.
+
+| 경우 | 계산 | 비용 |
+|---|---|---|
+| 이번 테스트: snapshot 1개, AZ 2a, 약 16분 켬 | 최소 1시간 | 약 $0.86 |
+| snapshot 1개, AZ 1개, 한 달 내내 | $0.855 × 730시간 | 약 $624/월 |
+| snapshot 1개, AZ 3개, 한 달 내내 | × 3 | 약 $1,872/월 |
+| 학습 이미지 3종 × AZ 3개, 한 달 내내 | × 9 | 약 $5,617/월 |
+
+FSR과 별도로 snapshot 저장 요금(GB-월)이 듭니다. 이미지가 바뀌어 snapshot을 새로 뜨면 FSR도 새 snapshot에 다시 켜야 합니다.
+
+**FSR은 volume을 만드는 순간에만 쓰입니다.** FSR이 켜진 snapshot에서 만든 volume은 만들어질 때 이미 완전히 초기화되어 있습니다(`FastRestored: True`). 그 뒤에 FSR을 꺼도 이미 만든 volume은 계속 빠릅니다. 그래서 **노드를 띄우기 전에 켜고, 노드의 data volume이 다 만들어지면 바로 꺼도 됩니다.** 학습이 끝날 때까지 켜 둘 필요가 없습니다. 이렇게 쓰면 대개 최소 과금(1시간)만 냅니다.
+
+순서
+1. FSR을 켭니다.
+2. 상태가 `enabled`가 될 때까지 기다립니다.
+   - 이번에는 enabling → optimizing → enabled에 약 4.5분 걸렸습니다(80GiB snapshot).
+   - AWS 문서는 optimizing에 snapshot 1TiB당 약 60분이 걸린다고 합니다.
+3. `enabled` 뒤에도 몇 분 더 기다립니다.
+   - 이번에는 `enabled` 23초 뒤에 만든 volume에 FSR이 적용되지 않았습니다(`FastRestored` 값 없음).
+4. node group을 늘립니다.
+5. 새 volume이 모두 `FastRestored: True`인지 확인합니다.
+6. FSR을 끕니다.
+
+주의
+- **FSR을 끈 뒤에 새로 뜨는 노드는 FSR이 없습니다.** 노드 장애로 교체되거나 cluster autoscaler·Karpenter가 노드를 더 띄우면, 그 노드는 처음 읽을 때 다시 느립니다(14b: `import torch` 75s).
+- **한 번에 빠르게 만들 수 있는 volume 수에 제한이 있습니다(volume creation credit).** AZ마다 credit 수가 1024 ÷ snapshot 크기(GiB)이고, 다 쓰면 일정 속도로 다시 찹니다. 이번 80GiB snapshot이면 약 12개입니다. 노드 수십 대를 한 번에 띄우면 일부는 FSR 없이 만들어지므로, 5번에서 확인해야 합니다.
+- 큰 학습 Job 앞에서 노드를 한꺼번에 띄우는 경우에 잘 맞습니다. 노드가 수시로 들고 나는 클러스터라면 FSR을 계속 켜 두어야 해서 비용이 커집니다. 그 경우 SOCI parallel pull + gp3 1000 MiB/s(62s, 추가 비용은 gp3 throughput과 IOPS 요금)를 먼저 검토합니다.
 
 로그: [results/i2-pull-methods/](../results/i2-pull-methods/) · 노드 설정 [infra/nodegroup-i2.yaml](../infra/nodegroup-i2.yaml)
 
@@ -271,9 +305,21 @@ aws ec2 create-launch-template --launch-template-name i2-br-snap --launch-templa
 aws eks create-nodegroup --cluster-name k8s-gpu-sched --nodegroup-name i2-br-snap --ami-type BOTTLEROCKET_x86_64 \
   --instance-types m6i.xlarge --subnets <subnet> --node-role <node role ARN> \
   --launch-template name=i2-br-snap,version=1 --scaling-config minSize=0,maxSize=2,desiredSize=1
-# 4) 첫 읽기를 빠르게: Fast Snapshot Restore(snapshot × AZ마다 시간당 과금)
-aws ec2 enable-fast-snapshot-restores --availability-zones ap-northeast-2a --source-snapshot-ids snap-...
-aws ec2 describe-volumes --volume-ids <새 노드의 xvdb> --query 'Volumes[0].FastRestored'
+# 4) 첫 읽기를 빠르게: Fast Snapshot Restore(snapshot × AZ마다 시간당 과금, 최소 1시간)
+#    노드를 띄우기 전에 켜고, data volume이 다 만들어지면 끈다
+SNAP=snap-...; AZ=ap-northeast-2a
+aws ec2 enable-fast-snapshot-restores --availability-zones $AZ --source-snapshot-ids $SNAP
+until [ "$(aws ec2 describe-fast-snapshot-restores --filters Name=snapshot-id,Values=$SNAP \
+        --query 'FastSnapshotRestores[0].State' --output text)" = enabled ]; do sleep 15; done
+sleep 180   # enabled 직후에 만든 volume에는 적용되지 않은 적이 있다
+aws eks update-nodegroup-config --cluster-name k8s-gpu-sched --nodegroup-name i2-br-snap \
+  --scaling-config minSize=0,maxSize=2,desiredSize=1
+# 새 노드의 xvdb가 FastRestored=True인지 확인(빈 값이면 FSR이 적용되지 않은 것)
+aws ec2 describe-volumes --filters Name=snapshot-id,Values=$SNAP \
+  --query 'Volumes[].[VolumeId,FastRestored,CreateTime]' --output text
+aws ec2 describe-volume-status --volume-ids <volume> --query 'VolumeStatuses[0].InitializationStatusDetails'
+# 다 만들어졌으면 끈다(이미 만든 volume은 계속 빠르다). disabled가 된 뒤에도 목록에는 남는다
+aws ec2 disable-fast-snapshot-restores --availability-zones $AZ --source-snapshot-ids $SNAP
 ```
 
 SOCI lazy loading(15): SOCI index는 EKS AL2023 노드에 들어 있는 `soci` CLI로 만들었습니다([scripts/i2-soci-convert.sh](../scripts/i2-soci-convert.sh)). 10.2GB 이미지에 208초 걸렸습니다.
