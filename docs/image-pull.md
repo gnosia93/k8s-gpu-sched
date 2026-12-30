@@ -206,7 +206,8 @@ FSR과 별도로 snapshot 저장 요금(GB-월)이 듭니다. 이미지가 바�
 
 주의
 - **FSR을 끈 뒤에 새로 뜨는 노드는 FSR이 없습니다.** 노드 장애로 교체되거나 cluster autoscaler·Karpenter가 노드를 더 띄우면, 그 노드는 처음 읽을 때 다시 느립니다(14b: `import torch` 75s).
-- **한 번에 빠르게 만들 수 있는 volume 수에 제한이 있습니다(volume creation credit).** AZ마다 credit 수가 1024 ÷ snapshot 크기(GiB)이고, 다 쓰면 일정 속도로 다시 찹니다. 이번 80GiB snapshot이면 약 12개입니다. 노드 수십 대를 한 번에 띄우면 일부는 FSR 없이 만들어지므로, 5번에서 확인해야 합니다.
+- **한 번에 빠르게 만들 수 있는 volume 수에 제한이 있습니다([volume creation credit](https://docs.aws.amazon.com/ebs/latest/userguide/volume-creation-credits.html)).** snapshot × AZ마다 credit 통이 하나 있고, volume 하나를 만들 때마다 credit 1개를 씁니다. 통 크기는 `MAX(1, MIN(10, 1024 ÷ snapshot 크기 GiB))`, 채워지는 속도는 시간당 `MIN(10, 1024 ÷ snapshot 크기 GiB)`개입니다. 이번 80GiB snapshot이면 **최대 10개, 한 시간에 10개(6분에 1개)** 입니다. 노드 수십 대를 한 번에 띄우면 10대를 넘는 노드는 FSR 없이 만들어지므로, 5번에서 확인해야 합니다.
+- **켠 직후에는 credit이 0개입니다.** 통은 0에서 시작해 위 속도로 찹니다. 80GiB라면 켜고 약 6분 뒤에 첫 credit이 생기고, 10개가 다 차려면 약 1시간이 걸립니다. I2-14c에서 `enabled`가 된 23초 뒤에 만든 volume이 fast restore되지 않았고 몇 분 뒤 만든 volume은 됐는데, 이 credit 규칙과 맞습니다(credit 수를 직접 보지는 않았으므로 추정입니다).
 - 큰 학습 Job 앞에서 노드를 한꺼번에 띄우는 경우에 잘 맞습니다. 노드가 수시로 들고 나는 클러스터라면 FSR을 계속 켜 두어야 해서 비용이 커집니다. 그 경우 SOCI parallel pull + gp3 1000 MiB/s(62s, 추가 비용은 gp3 throughput과 IOPS 요금)를 먼저 검토합니다.
 
 로그: [results/i2-pull-methods/](../results/i2-pull-methods/) · 노드 설정 [infra/nodegroup-i2.yaml](../infra/nodegroup-i2.yaml)

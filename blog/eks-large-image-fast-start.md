@@ -149,7 +149,7 @@ FSR은 서울 리전에서 snapshot × AZ마다 **DSU-hour(Data Services Unit-Ho
 
 주의할 점이 두 가지 있었습니다.
 - FSR이 `enabled`가 된 23초 뒤에 만든 volume에는 FSR이 적용되지 않았습니다(`FastRestored` 값 없음). 몇 분 더 기다린 뒤 만든 volume은 `FastRestored: True`였습니다.
-- AZ마다 한 번에 빠르게 만들 수 있는 volume 수에 제한(volume creation credit)이 있습니다. 80GiB snapshot이면 약 12개입니다.
+- AZ마다 한 번에 빠르게 만들 수 있는 volume 수에 제한(volume creation credit)이 있습니다. 80GiB snapshot이면 최대 10개이고, 한 시간에 10개씩 다시 찹니다. **켠 직후에는 0개에서 시작**하므로 켜자마자 노드를 띄우면 FSR이 적용되지 않습니다.
 
 ```bash
 aws ec2 enable-fast-snapshot-restores --availability-zones ap-northeast-2a --source-snapshot-ids $SNAP
