@@ -36,7 +36,7 @@ spec:
         env:
         - {name: NS, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
         - {name: NODE, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
-        command: ["/bin/bash", "-c"]
+        command: ["/bin/bash", "-ec"]
         args:
         - |
           s=\$(date +%s)

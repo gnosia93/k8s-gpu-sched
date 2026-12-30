@@ -19,9 +19,8 @@
 
 - **p50 / p90**: Pod마다 "Pod 생성 → 컨테이너 시작"을 재서 50번째·90번째 백분위수를 적었습니다. p50은 보통 노드 하나, p90은 느린 쪽 노드의 시간입니다.
 - **gang 전체**: 첫 Pod 생성부터 **가장 늦은** Pod의 컨테이너가 Running이 될 때까지입니다. 분산 학습이 실제로 기다리는 시간입니다.
-- 모두 Pod를 만든 시각부터 잰 경과 시간이고 더하는 값이 아닙니다. Pod는 스케줄러를 거치지 않고 `nodeName`으로 바로 놓았으므로 시간은 거의 다 이미지 pull입니다. 끝 시각은 `containerStatuses[].state.running.startedAt`입니다(readiness probe 없음).
-- 예: 8대, VPC endpoint의 p50 276s와 gang 전체 279s는 "Pod 8개 중 가운데 값이 276초, 8개가 모두 뜨기까지(거의 최댓값) 279초"라는 뜻입니다.
-- **스케줄링 시간은 들어 있지 않습니다.** 노드 배정은 `nodeName`으로 거의 0초이고, 시간은 대부분 이미지를 받아 압축을 풀고 디스크에 쓰는 시간입니다. 실제 학습 Job이라면 이 앞에 스케줄링 시간(Kueue admission, kube-scheduler나 Volcano·KAI의 bind)이 더해집니다.
+- Pod별 경과 시간은 각 Pod의 생성 시각을 기준으로 계산합니다. gang 전체 경과 시간은 첫 Pod의 생성 시각을 기준으로 계산합니다. VPC endpoint를 쓴 8대 실험에서는 p50이 276초였고, 전체 컨테이너가 시작되기까지 279초가 걸렸습니다.
+- 대상 노드는 `spec.nodeName`으로 지정했고, 컨테이너 시작 시각은 `containerStatuses[].state.running.startedAt`에서 읽었습니다. 실제 학습 Job의 시작 시간에는 Kueue admission과 스케줄러의 노드 배정도 영향을 줍니다.
 - Pod 하나에 찍히는 event(`Pulling`, `Pulled`, `Created`, `Started`)와 status 시각(`creationTimestamp`, `startedAt`)의 실제 샘플: [event-sample.md](../results/i1-image-pull/event-sample.md)
 
 | 노드 수 | NAT gateway<br>p50 | NAT gateway<br>p90 | NAT gateway<br>**gang 전체** | VPC endpoint<br>p50 | VPC endpoint<br>p90 | VPC endpoint<br>**gang 전체** |
@@ -531,7 +530,7 @@ kubectl apply -f manifests/i2/weights.yaml          # static provisioning PV/PVC
 6. Kueue를 쓰면 `waitForPodsReady.timeout`을 실제 pull 시간에 맞춰 늘립니다. Volcano와 KAI는 Pod를 bind한 뒤의 pull 시간 때문에 Job을 evict하지는 않습니다. 다만 먼저 뜬 Pod가 GPU를 잡고 기다리는 것은 같습니다.
 
 > [!TIP]
-> 효과를 확인하려면 학습 Pod의 `Pulling` → `Pulled` 이벤트 시간(`kubectl describe pod`의 "Successfully pulled image ... in Xs")과 Kueue Workload의 `PodsReady` 시각을 함께 보면 됩니다. 노드별 pull 시간의 최댓값이 gang 시작 지연입니다.
+> 효과를 확인하려면 학습 Pod의 `Pulling` → `Pulled` 이벤트 시간(`kubectl describe pod`의 "Successfully pulled image ... in Xs")과 Kueue Workload의 `PodsReady` 시각을 함께 보면 됩니다. gang 전체의 시작 지연을 확인하려면 첫 Pod의 생성 시각부터 마지막 컨테이너의 시작 시각까지를 잽니다.
 
 ## 참고자료
 

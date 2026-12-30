@@ -377,7 +377,7 @@ S9, S11과 같은 질문을 Volcano와 KAI에서 봅니다. 공통 부하: 팀 B
   1. a-3의 PodGroup `pg-a-3-*`의 `spec.priorityClassName`을 `build-preemptible`로 patch → 15초 뒤 값 확인 → 60초 → snapshot
   2. Job a-3에 label `priorityClassName=build-preemptible` → 15초 뒤 PodGroup 값 확인 → 60초 → snapshot, 선점 이벤트
 - **판정**: 변경이 유지되고 a-3이 선점해 실행되면 ✅
-- **결과**: PodGroup 값을 pod-grouper가 15초 안에 되돌림, 그 사이 선점이 일어남(⚠️). [로그](../results/phase2-kai/k9-priority-raise.md) · [실행 로그](../results/run-k9.log) · [test-results](test-results.md#실행-중-우선순위-올리기-k9-v9-k11-v11)
+- **결과**: PodGroup 값을 pod-grouper가 15초 안에 되돌림, 그 사이 선점이 일어남(⚠️). [로그](../results/phase2-kai/k9-priority-raise.md) · [test-results](test-results.md#실행-중-우선순위-올리기-k9-v9-k11-v11)
 
 <a id="v9"></a>
 ### V9. Volcano: PodGroup priorityClassName 변경
@@ -633,7 +633,7 @@ S9, S11과 같은 질문을 Volcano와 KAI에서 봅니다. 공통 부하: 팀 B
   - H100 flavor(`gpu-type=kwok-h100`) 128대: block `h-block-0~3`(4개) × rack 8개 × 노드 4대
   - A100 flavor(`gpu-type=kwok-a100`) 64대: block `a-block-0~1`(2개) × rack 8개 × 노드 4대
   - 즉 block 6개, rack 48개, rack 하나 = 노드 4대 = GPU 32장
-- 노드 생성 로그에는 192대 중 Ready 190, Unknown 2로 찍혀 있습니다([로그](../results/run-._scripts_phase4-kwok.sh_nodes.log)).
+- 노드 생성 로그에는 192대 중 Ready 190, Unknown 2로 찍혀 있습니다.
 - 팀 16개(`TEAMS=16`), namespace `kwok-team-00`~`15`
 - Kueue 큐(`./scripts/phase4-kwok.sh queues`, [manifests/kwok/kueue-kwok.yaml](../manifests/kwok/kueue-kwok.yaml)): 팀마다 ClusterQueue `cq-kwok-NN`, Cohort `kwok-pool`, 쿼터 H100 64장 + A100 32장, 선점 설정은 Phase 1과 같음, Topology `block → rack → hostname`. Kueue `waitForPodsReady.blockAdmission`은 L1의 첫 측정만 `true`, 나머지는 `false`
 

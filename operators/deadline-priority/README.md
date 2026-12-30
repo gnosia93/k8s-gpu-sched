@@ -83,7 +83,7 @@ flag: `--high-within`(기본 24h), `--normal-within`(72h), `--high-class`(high),
 | 형식 오류(`2027-01-02 15:00`) | 거부 ✅ |
 | 사용자가 `deadline-priority.example.com/raised-to`를 직접 넣음 | 거부 ✅ |
 
-10개 확인 모두 통과했습니다. EKS나 GPU 노드에서는 돌려 보지 않았습니다. 동작은 Job label과 Kueue에만 의존하므로 같다고 보지만, 확인한 것은 kind 결과입니다.
+kind의 CPU 쿼터 환경에서 검증 항목 10개를 모두 통과했습니다. EKS와 GPU 노드에서의 동작은 미검증 상태입니다.
 
 ## 범위 밖
 
