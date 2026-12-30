@@ -414,3 +414,36 @@ kubectl apply -f manifests/i2/weights.yaml          # static provisioning PV/PVC
 
 > [!TIP]
 > 효과를 확인하려면 학습 Pod의 `Pulling` → `Pulled` 이벤트 시간(`kubectl describe pod`의 "Successfully pulled image ... in Xs")과 Kueue Workload의 `PodsReady` 시각을 함께 보면 됩니다. 노드별 pull 시간의 최댓값이 gang 시작 지연입니다.
+
+## 참고자료
+
+> [!NOTE]
+> 2026-12-30에 AWS Korea 기술 블로그(`aws.amazon.com/ko/blogs/tech`)를 검색했지만, 이 문서의 주제(이미지 pull 가속, 이미지 캐싱, 모델 로딩)를 다룬 한국어 글은 찾지 못했습니다. 아래는 AWS 영어 블로그와 문서입니다. 일본어 번역이 있는 글은 함께 적었습니다.
+
+SOCI(Seekable OCI)
+- [Introducing Seekable OCI Parallel Pull mode for Amazon EKS](https://aws.amazon.com/blogs/containers/introducing-seekable-oci-parallel-pull-mode-for-amazon-eks/): parallel pull mode. 약 10GB vLLM 이미지가 1분 52.9초 → 45.1초 (I2-5~7)
+- [Under the hood: Lazy Loading Container Images with Seekable OCI and AWS Fargate](https://aws.amazon.com/blogs/containers/under-the-hood-lazy-loading-container-images-with-seekable-oci-and-aws-fargate/) ([일본어](https://aws.amazon.com/jp/blogs/news/under-the-hood-lazy-loading-container-images-with-seekable-oci-and-aws-fargate/)): snapshotter와 lazy loading의 동작 원리 (I2-15)
+- [AWS Fargate Enables Faster Container Startup using Seekable OCI](https://aws.amazon.com/blogs/aws/aws-fargate-enables-faster-container-startup-using-seekable-oci/) ([일본어](https://aws.amazon.com/jp/blogs/news/aws-fargate-enables-faster-container-startup-using-seekable-oci/))
+- [Improving Amazon ECS deployment consistency with SOCI Index Manifest v2](https://aws.amazon.com/jp/blogs/news/improving-amazon-ecs-deployment-consistency-with-soci-index-manifest-v2/) (일본어): `soci convert`로 만드는 index manifest v2
+- [Reducing container cold start times using SOCI index on DLAMI and DLC](https://aws.amazon.com/blogs/machine-learning/reducing-container-cold-start-times-using-soci-index-on-dlami-and-dlc/): Deep Learning Containers에 SOCI index
+- [Start Spring Boot applications faster on AWS Fargate using SOCI](https://aws.amazon.com/blogs/containers/start-spring-boot-applications-faster-on-aws-fargate-using-soci/)
+
+미리 받아 두기(EBS snapshot, pre-pull)
+- [Reduce container startup time on Amazon EKS with Bottlerocket data volume](https://aws.amazon.com/blogs/containers/reduce-container-startup-time-on-amazon-eks-with-bottlerocket-data-volume/) ([일본어](https://aws.amazon.com/jp/blogs/news/reduce-container-startup-time-on-amazon-eks-with-bottlerocket-data-volume/)): Bottlerocket data volume snapshot (I2-14b, 14c)
+- [aws-samples/bottlerocket-images-cache](https://github.com/aws-samples/bottlerocket-images-cache): snapshot을 만드는 `snapshot.sh`
+- [AI on EKS: Preload container images into Bottlerocket data volumes with EBS Snapshots](https://awslabs.github.io/ai-on-eks/docs/guidance/container-startup-time/accelerate-pull-process/prefecthing-images-on-br): Karpenter EC2NodeClass `blockDeviceMappings`에 snapshot 지정
+- [Start Pods faster by prefetching images](https://aws.amazon.com/blogs/containers/start-pods-faster-by-prefetching-images/) ([일본어](https://aws.amazon.com/jp/blogs/news/start-pods-faster-by-prefetching-images/)): ECR push 이벤트(EventBridge) → Systems Manager로 노드에 pre-pull (I2-11과 같은 방향)
+- [Speeding up Windows container launch times with EC2 Image Builder and image cache strategy](https://aws.amazon.com/blogs/containers/speeding-up-windows-container-launch-times-with-ec2-image-builder-and-image-cache-strategy/): 이미지를 넣은 custom AMI
+
+이미지와 모델 캐싱 전반
+- [Efficient image and model caching strategies for AI/ML and generative AI workloads on Amazon EKS](https://aws.amazon.com/blogs/containers/efficient-image-and-model-caching-strategies-for-ai-ml-and-generative-ai-workloads-on-amazon-eks/): Bottlerocket data volume, **AL2023 두 번째 EBS volume**, NVMe RAID0, 모델 저장소(S3, S3 Express One Zone, FSx for Lustre) 비교
+- [Fast model loading for AI inference on Amazon EKS](https://aws.amazon.com/blogs/containers/fast-model-loading-for-ai-inference-on-amazon-eks/): Run:ai Model Streamer, torch.compile cache
+- [Scaling LLM inference faster on Amazon EKS with NVIDIA ModelExpress and EFA](https://aws.amazon.com/blogs/containers/scaling-llm-inference-faster-on-amazon-eks-with-nvidia-modelexpress-and-efa/)
+
+공식 문서
+- [EKS best practices: AI/ML 성능(Application scaling and performance)](https://docs.aws.amazon.com/eks/latest/best-practices/aiml-performance.html), [AI/ML 스토리지](https://docs.aws.amazon.com/eks/latest/best-practices/aiml-storage.html)
+- [nodeadm](https://awslabs.github.io/amazon-eks-ami/nodeadm/): `FastImagePull`, `localStorage` 설정 (I2-4~7, 15)
+- [EBS Fast Snapshot Restore](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-fast-snapshot-restore.html), [EBS volume 초기화](https://docs.aws.amazon.com/ebs/latest/userguide/initalize-volume.html) (I2-14b, 14c)
+- [ECR pull through cache](https://docs.aws.amazon.com/AmazonECR/latest/userguide/pull-through-cache.html) (I2-10)
+- [Mountpoint for Amazon S3 CSI driver](https://github.com/awslabs/mountpoint-s3-csi-driver), [FSx for Lustre](https://docs.aws.amazon.com/fsx/latest/LustreGuide/what-is.html) (I2-17)
+- [SageMaker: SOCI-indexed images로 processing job 시작 단축](https://docs.aws.amazon.com/sagemaker/latest/dg/processing-job-soci-indexed-images.html)
