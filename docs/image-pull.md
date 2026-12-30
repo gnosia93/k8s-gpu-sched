@@ -110,6 +110,30 @@
 >
 > **한 번 읽은 블록은 그 volume에 남으므로, 같은 노드의 다음 Pod부터는 빠를 것입니다**(EBS 문서 기준. 이 저장소에서는 같은 노드의 두 번째 실행을 재지 않았고, 비교값 2.1s는 이미지를 직접 받은 다른 노드([I2-11](test-scenarios.md#i2-11))에서 잰 값입니다). 하지만 **새 노드는 매번 처음부터**입니다. 노드마다 snapshot에서 새 volume을 만들기 때문입니다. 노드가 수시로 늘고 주는 GPU 클러스터에서는 대부분의 학습 Pod가 이 "처음"에 해당합니다. 그래서 Fast Snapshot Restore를 켭니다. 켜면 volume이 처음부터 다 준비된 상태로 만들어져서, 새 노드에서도 `import torch`가 6.2s였습니다([I2-14c](test-scenarios.md#i2-14c)).
 
+#### FSR 없는 EBS snapshot vs SOCI parallel pull + 빠른 디스크
+
+Fast Snapshot Restore(FSR)를 켜지 않아도 snapshot 방식은 SOCI parallel pull + gp3 1000 MiB/s와 크게 차이 나지 않았습니다. "학습 코드가 PyTorch를 불러올 때까지"로 맞춰 더하면 다음과 같습니다(모두 [I2](test-scenarios.md#i2), 새 노드 1대, 10.2GB 이미지).
+
+| 방법 | Pod 생성 → 컨테이너 시작 | 첫 `import torch` | 합계(대략) |
+|---|---|---|---|
+| 기준(gp3 기본값, 일반 pull) | 257s | 약 2s | 약 259s |
+| SOCI parallel pull + gp3 1000 MiB/s ([I2-6](test-scenarios.md#i2-6)) | 62s | 약 2s(이미지를 받은 노드의 값, [I2-11](test-scenarios.md#i2-11)) | 약 64s |
+| EBS snapshot, FSR 없음 ([I2-14b](test-scenarios.md#i2-14b)) | 5s | 75.3s | 약 80s |
+| EBS snapshot + FSR ([I2-14c](test-scenarios.md#i2-14c)) | 0s | 6.2s | 약 6s |
+
+주의할 점:
+- **`import torch`만 쟀습니다.** 실제 학습은 그 뒤에 CUDA, cuDNN, NCCL(NVIDIA Collective Communications Library) 라이브러리와 데이터 로더 코드를 더 읽습니다. snapshot 방식은 이 파일들도 처음 읽을 때 S3에서 가져오므로 차이가 더 벌어질 수 있습니다. SOCI 방식은 이미 디스크에 다 받아 두었으므로 이 비용이 없습니다.
+- **디스크 조건이 다릅니다.** snapshot 노드의 data volume은 gp3 기본값(125 MiB/s)이었고, SOCI 노드는 1000 MiB/s였습니다.
+- **노드 1대에서 잰 값입니다.** 노드가 많을 때 SOCI는 registry(ECR)에서 동시에 받고, snapshot은 노드마다 S3에서 블록을 가져옵니다. 규모가 커질 때의 차이는 재지 않았습니다.
+- **운영 방식이 다릅니다.**
+
+| | EBS snapshot(FSR 없음) | SOCI parallel pull + 빠른 디스크 |
+|---|---|---|
+| 이미지가 바뀌면 | snapshot을 다시 만들고 노드 설정(snapshot ID)을 바꿔야 함 | 할 일 없음. 어떤 이미지든 그대로 |
+| 노드 OS | 이 저장소에서는 Bottlerocket으로만 시험 | EKS AL2023(nodeadm `FastImagePull`) |
+| 비용 | snapshot 저장 비용. FSR이 없으니 시간당 비용·credit 제한 없음 | gp3 처리량 추가 비용(125 MiB/s 초과분) |
+| registry 부하 | 없음 | 노드 수 × 이미지 크기 |
+
 #### kubelet 병렬 pull
 
 같은 노드에서 큰 이미지 두 개(training 10.2GB + inference 8.5GB)를 받았습니다. 노드는 매번 새 노드입니다.

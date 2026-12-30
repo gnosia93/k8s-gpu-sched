@@ -159,6 +159,8 @@ gang scheduling에서는 **이미지를 가장 늦게 받은 노드 하나가 �
 >
 > **한 번 읽은 블록은 그 volume에 남으므로, 같은 노드의 다음 Pod부터는 빠를 것입니다**(EBS 문서 기준. 이 저장소에서는 같은 노드의 두 번째 실행을 재지 않았고, 비교값 2.1s는 이미지를 직접 받은 다른 노드([I2-11](docs/test-scenarios.md#i2-11))에서 잰 값입니다). 하지만 **새 노드는 매번 처음부터**입니다. 노드마다 snapshot에서 새 volume을 만들기 때문입니다. 노드가 수시로 늘고 주는 GPU 클러스터에서는 대부분의 학습 Pod가 이 "처음"에 해당합니다. 그래서 Fast Snapshot Restore를 켭니다. 켜면 volume이 처음부터 다 준비된 상태로 만들어져서, 새 노드에서도 `import torch`가 6.2s였습니다([I2-14c](docs/test-scenarios.md#i2-14c)).
 
+**FSR 없이 snapshot만 써도 SOCI + 빠른 디스크와 비슷합니다.** "Pod 생성 → 첫 `import torch` 끝"으로 맞추면 기준 약 259s, SOCI parallel pull + gp3 1000 MiB/s 약 64s, EBS snapshot(FSR 없음, gp3 기본값) 약 80s, snapshot + FSR 약 6s입니다. 다만 snapshot 쪽은 학습이 더 많은 파일을 읽을수록 느려지고, 이미지가 바뀔 때마다 snapshot을 다시 만들어야 합니다. 노드 1대에서 잰 값이고 조건과 주의점은 [image-pull.md](docs/image-pull.md#fsr-없는-ebs-snapshot-vs-soci-parallel-pull--빠른-디스크)에 있습니다.
+
 **측정 결과 ([I1](docs/test-scenarios.md#i1)):** 이미지가 없는 새 노드(m5.xlarge, gp3 기본값) N대에 Pod를 하나씩 놓고, 모든 노드가 10.2GB 학습 이미지를 **동시에** 받게 했습니다. 이미지를 어디서 받느냐(경로)만 바꿔 두 번 쟀습니다.
 
 - **무엇을 쟀나**: Pod를 만든 순간부터 그 Pod의 컨테이너가 실제로 시작된 순간까지입니다. 그 사이에 노드가 10.2GB 이미지를 받습니다.
