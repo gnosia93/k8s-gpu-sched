@@ -103,6 +103,21 @@ ECR pull through cache, Spegel, Dragonfly는 모두 이미지를 가져오는 �
 - **ECR pull through cache**: 시간은 그대로였습니다. 다만 외부 registry 이미지를 VPC endpoint 경로로 받을 수 있게 해 줍니다.
   - 노드 역할에 `ecr:CreateRepository` 권한이 필요합니다. eksctl 기본 노드 역할의 `AmazonEC2ContainerRegistryPullOnly`에는 이 권한이 없습니다.
 
+> [!NOTE]
+> **ECR pull through cache**는 Amazon ECR private registry가 제공하는 기능입니다([문서](https://docs.aws.amazon.com/AmazonECR/latest/userguide/pull-through-cache.html)). 외부 registry(upstream)의 이미지를 내 private registry에 캐시해 둡니다.
+> - **설정:** "prefix → upstream registry" 규칙(pull through cache rule)을 만듭니다. 예를 들어 `ecr-public` → `public.ecr.aws` 규칙을 만들면 됩니다.
+> - **사용:** 이미지를 `<account>.dkr.ecr.<region>.amazonaws.com/ecr-public/<원래 경로>:<tag>`로 받습니다.
+>   - 처음 받을 때 ECR이 upstream에서 이미지를 가져와 repository를 자동으로 만들고 캐시합니다.
+>   - 그다음부터는 ECR에서 바로 받습니다.
+>   - 같은 tag는 최소 24시간에 한 번 upstream에서 새 버전이 있는지 확인합니다.
+> - **지원하는 upstream:**
+>   - 인증이 필요 없는 곳: Amazon ECR Public, Kubernetes container image registry, Quay
+>   - AWS Secrets Manager에 인증 정보를 넣어야 하는 곳: Docker Hub, Microsoft Azure Container Registry, GitHub Container Registry, GitLab Container Registry, Chainguard Registry
+>   - 다른 계정의 Amazon ECR: IAM(Identity and Access Management) role이 필요합니다.
+> - **주의:** 문서에는 interface VPC endpoint만 쓰는 환경이어도 **첫 pull에는 인터넷 경로가 필요할 수 있다**고 되어 있습니다. 이번 측정 클러스터에는 NAT gateway가 있었습니다.
+>
+> 그래서 "외부 이미지를 처음 한 번만 받고, 이후에는 같은 리전 ECR에서 VPC endpoint로 받는" 구성을 만드는 데 씁니다. pull 속도 자체를 올려 주는 기능은 아닙니다.
+
 이 방법들의 효과는 I1의 NAT gateway 128대(789초)처럼 **registry나 네트워크가 병목일 때** 나타납니다. 노드 수백 대가 같은 이미지를 받는 클러스터라면 registry로 나가는 양을 크게 줄여 줍니다. 이번에는 그 규모로 재지 않았습니다.
 
 ### 3. 미리 받아 두면 빠르지만, 언제 받느냐가 중요합니다
